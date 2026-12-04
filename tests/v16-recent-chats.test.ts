@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatGroup } from "../src/lib/api/chat.ts";
 import type { Member } from "../src/lib/api/devices.ts";
-import { RECENT_MAX, recentChats, unreadChatKeys } from "../src/dashboard/overview/recentChats.ts";
+import { RECENT_MAX, prefixOf, recentChats, unreadChatKeys } from "../src/dashboard/overview/recentChats.ts";
 
 const member = (id: number, over: Partial<Member> & { at?: string } = {}): Member => {
   const { at, ...rest } = over;
@@ -37,7 +37,7 @@ test("recent: a chat marked as unread sorts with the unread ones", () => {
   assert.equal(rows[0].unread, 0);
 });
 
-test("recent: members who left are out, ties go by name, at most 8", () => {
+test("recent: members who left are out, ties go by name, at most 6", () => {
   assert.deepEqual(recentChats([member(1, { is_active: false }), member(2)], [], []).map((r) => r.key), ["p2"]);
   assert.deepEqual(recentChats([member(2, { name: "Zed" }), member(1, { name: "Amy" })], [], []).map((r) => r.name), ["Amy", "Zed"]);
   const many = Array.from({ length: 12 }, (_, i) => member(i + 1));
@@ -47,4 +47,23 @@ test("recent: members who left are out, ties go by name, at most 8", () => {
 test("recent: a file line previews as its name", () => {
   const m = member(1, { last_message: { text: "", sender: "member", at: "2026-12-04T09:00:00Z", file: { name: "plan.pdf" } } });
   assert.equal(recentChats([m], [], [])[0].preview, "📎 plan.pdf");
+});
+
+test("recent: six rows at most, as on the board", () => {
+  assert.equal(RECENT_MAX, 6);
+});
+
+test("recent: 'You:' for the owner's line, a first name for a teammate in a group, none for a person's own reply", () => {
+  assert.equal(prefixOf("person", { kind: "owner" }), "You:");
+  assert.equal(prefixOf("person", { kind: "member" }), "");
+  assert.equal(prefixOf("group", { kind: "member", name: "Vikram Singh" }), "Vikram:");
+  assert.equal(prefixOf("group", { kind: "owner", name: "Ananya" }), "You:");
+  assert.equal(prefixOf("group", { kind: "member", name: "V" }, true), "");
+  assert.equal(prefixOf("group", null), "");
+  const rows = recentChats(
+    [member(1, { last_message: { text: "ok", sender: "owner", at: "2026-12-04T09:00:00Z" } })],
+    [group(9, { last_message_at: "2026-12-04T10:00:00Z", last_message: { text: "merged", by: { kind: "member", member_id: 2, name: "Vikram Singh" }, at: "2026-12-04T10:00:00Z" } })],
+    [],
+  );
+  assert.deepEqual(rows.map((r) => r.by), ["Vikram:", "You:"]);
 });

@@ -255,7 +255,7 @@ export default function OverviewPage(): ReactElement {
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
             {chatOn ? <ChatsMenu /> : null}
-            <button type="button" className="z-btn sm zh-support" onClick={openHelpSheet}>
+            <button type="button" className="z-btn sm zh-support zh-desk" onClick={openHelpSheet}>
               <ZIcon name="help" size={15} stroke={2} />
               Support
             </button>
@@ -276,6 +276,15 @@ export default function OverviewPage(): ReactElement {
           </>
         }
       />
+
+      {/* Phone: Chat and Support as a two-button row under the greeting (board DashPhoneHome); desktop keeps them in the header. */}
+      <div className="zh-row" role="group" aria-label="Shortcuts">
+        {chatOn ? <ChatsMenu where="row" /> : null}
+        <button type="button" className="z-btn zh-support" onClick={openHelpSheet}>
+          <ZIcon name="help" size={18} stroke={1.9} />
+          Support
+        </button>
+      </div>
 
       {firstRun ? (
         <GetProtected members={active} maxDevices={maxDevices} rulesChanged={(policy.data?.version ?? 1) > 1} />

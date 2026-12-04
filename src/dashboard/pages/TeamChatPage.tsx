@@ -38,7 +38,7 @@ import { isoDay, type TaskView } from "../tasks/types";
 import { TaskForm, type TaskFormValues } from "../tasks/TaskForm";
 import { todoView, useMemberTodos } from "../tasks/useMemberTodos";
 import { taskActions, useTasks } from "../tasks/useTasks";
-import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
+import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, useToast, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
 import { clockTime } from "../ui/time";
 import { useResource } from "../useResource";
@@ -435,6 +435,8 @@ function ChatPageContent(): ReactElement {
   const tasksOf = (p: ChatPerson) => allTasks.filter((t) => t.memberId === p.memberId);
   const openOf = (p: ChatPerson) => (team.tasks ? tasksOfPerson(team, p.memberId).filter(isOpenTeamTask).length : tasksOf(p).filter(isOpenTask).length);
 
+  // v1.6 (L26): task actions speak through the tasks2 toast ("Approved · Undo", 3 s); the rest stays on the page toast.
+  const { say: sayTask, node: taskToast } = useToast();
   const say = (text: string) => setToast(text);
   const flashItem = (key: string) => {
     setFlash(key);
@@ -469,7 +471,7 @@ function ChatPageContent(): ReactElement {
   const openTask = (taskId: number, opts?: OpenOpts, tab: PanelTab = "chat") => setPanel({ taskId, tab: opts?.tab ?? tab, card: opts?.card ?? null });
   const cardOf = (taskId: number): ReactNode | null => {
     const t = team.byId(taskId);
-    return t ? <TaskCard task={t} team={team} thread onOpen={(id, opts) => openTask(id, opts)} say={say} /> : null;
+    return t ? <TaskCard task={t} team={team} thread onOpen={(id, opts) => openTask(id, opts)} say={sayTask} /> : null;
   };
 
   // ---- List actions ----
@@ -1075,7 +1077,7 @@ function ChatPageContent(): ReactElement {
                   people={everyone}
                 />
               ) : tab === "tasks" ? (
-                <ConvTasks label={convLabel} team={team} tasks={convTasks} onOpen={(id, opts) => openTask(id, opts, "overview")} say={say} />
+                <ConvTasks label={convLabel} team={team} tasks={convTasks} onOpen={(id, opts) => openTask(id, opts, "overview")} say={sayTask} />
               ) : selectedGroup ? (
                 <GroupThread
                   key={`g-${selectedGroup.id}`}
@@ -1131,6 +1133,8 @@ function ChatPageContent(): ReactElement {
                   onJump={flashItem}
                   onOpenThread={openThread}
                   renderTask={cardOf}
+                  team={team}
+                  say={sayTask}
                   onMakeTask={(m) => makeTaskFrom(m.body || m.title || "", null)}
                 />
               ) : null}
@@ -1264,6 +1268,7 @@ function ChatPageContent(): ReactElement {
           onSubmit={submitTask}
         />
       ) : null}
+      {taskToast}
       <Toast message={toast} onDone={() => setToast(null)} tone="success" />
     </div>
   );

@@ -7,7 +7,8 @@ import { MemberAvatar } from "../team/Avatar";
 import { useShell } from "../shell/shellContext";
 import { formatRelative, useNow } from "../time";
 import { ZIcon } from "../ui/ZIcon";
-import { INHERIT_TINT, avatarStyle, initialsOf } from "../float/people";
+import { INHERIT_TINT, avatarStyle, dotColor, initialsOf } from "../float/people";
+import { presenceOf } from "../features/memberStatus";
 import { recentChats, type RecentChat } from "./recentChats";
 import "../../styles/dash13/float.css";
 
@@ -16,7 +17,7 @@ import "../../styles/dash13/float.css";
  * number as the sidebar Chat badge), and a menu of the chats that matter now, unread first then newest. Picking one
  * docks its window (a bottom sheet on a phone). Arrow keys move, Esc closes and returns focus to the button.
  */
-export function ChatsMenu(): ReactElement {
+export function ChatsMenu({ where = "head" }: { where?: "head" | "row" } = {}): ReactElement {
   const { members, groups, unreadChats } = useShell();
   const prefs = useChatPrefs();
   const bubble = useChatBubble();
@@ -60,7 +61,7 @@ export function ChatsMenu(): ReactElement {
   };
 
   return (
-    <span className="zh-sc" onKeyDown={onKey}>
+    <span className={where === "head" ? "zh-sc zh-desk" : "zh-sc"} onKeyDown={onKey}>
       <button ref={button} type="button" className="z-btn sm zh-chats" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
         <ZIcon name="chat" size={15} stroke={2} />
         Chat
@@ -94,11 +95,12 @@ export function ChatsMenu(): ReactElement {
                         ) : (
                           <span className="zfl-av" aria-hidden="true" style={avatarStyle(m?.role, 34)}>
                             <MemberAvatar member={{ id: r.id, name: r.name, picture: m?.picture }} size={34} initials={initialsOf(r.name)} style={INHERIT_TINT} />
+                            {m ? <span className="zfl-dot" data-presence={presenceOf(m.device)} style={{ background: dotColor(presenceOf(m.device)) }} /> : null}
                           </span>
                         )}
                         <span className="zf-who">
                           <b style={{ fontWeight: r.isUnread ? 700 : 600 }}>{r.name}</b>
-                          <small>{r.preview || (r.kind === "group" ? "Group" : "No messages yet")}</small>
+                          <small>{r.preview ? (r.by ? `${r.by} ${r.preview}` : r.preview) : r.kind === "group" ? "Group" : "No messages yet"}</small>
                         </span>
                         <span className="zh-side">
                           {r.lastAt ? <small>{formatRelative(r.lastAt, now, "")}</small> : null}

@@ -830,3 +830,34 @@ html.zn-capturing dialog.zn-modal::backdrop {
     background: transparent;
   }
 }
+
+/* ---- v1.6 L26: phone Home, Chat / Support as a two-button row under the greeting (board DashPhoneHome .zh-row) ---- */
+
+.zp-overview .zh-row {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-desk {
+    display: none;
+  }
+
+  .zp-overview .zh-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .zp-overview .zh-row .zh-sc {
+    display: flex;
+  }
+
+  .zp-overview .zh-row .z-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
