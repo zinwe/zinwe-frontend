@@ -10,7 +10,8 @@
  *   off      = live off (ticket `enabled: false`, 4403): REST polling, recheck `GET /api/live/config/`
  *   replaced = 4409: REST polling, one new ticket when the tab becomes visible
  *   update_required (4426 / ticket or config 426), consent_required (ticket or config 403 `consent_required`),
- *   signed_out (ticket 401; config 401 / other 403): stop, tell the app
+ *   signed_out (ticket or config 401, or 403 with a session code, `isAuthCode`): stop, tell the app.
+ *   Any other ticket or config 403 (`live_off`, unknown) = off: REST polling, recheck.
  */
 import { maxCursor, remember } from "./ids.ts";
 import type { ClientFrame, ClientInfo, ConfigAnswer, HttpResult, LiveEvent, PollAnswer, ServerFrame, StoredCursor, TicketAnswer, TypingBy } from "./types.ts";
@@ -197,7 +198,7 @@ export type LiveNote =
   | { kind: "reload"; reason: string }
   | { kind: "typing"; room: string; by: TypingBy; state: "on" | "off"; expiresIn: number }
   | { kind: "server_error"; code: string; detail: string }
-  /** The ticket call answered 401: sign out and show `code` (§3.13 4401). */
+  /** The ticket call, or the config recheck in `off`, answered 401 (or 403 with a session code): sign out and show `code` (§3.13 4401). */
   | { kind: "signed_out"; code: string | null }
   /** 426: show "Update Zinwe" / "Reload to update" (§6). `info` = the 426 body when there was one. */
   | { kind: "update_required"; info: unknown }
@@ -417,6 +418,43 @@ function bodyCode(body: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
 
+/**
+ * A 403 code that means the session itself is gone (§4.2 / §3.13 slugs, plus DRF's own `not_authenticated` /
+ * `authentication_failed`), not that live is off. Only these sign out on a 403; `live_off` or an unknown code = off.
+ */
+export function isAuthCode(code: string | null): boolean {
+  if (code === null) return false;
+  return code.startsWith("session_") || AUTH_CODES.has(code);
+}
+
+const AUTH_CODES: ReadonlySet<string> = new Set(["app_access_off", "member_inactive", "not_authenticated", "authentication_failed"]);
+
+/**
+ * One rule for a refused ticket call and a refused config recheck (they carry the same auth, §3.1):
+ * 401 or 403 + session code → signed out; 403 `consent_required` → terms screen; 426 → update screen;
+ * any other 403 → off (REST polling, recheck). `true` = handled; `false` = not a refusal (network, 5xx, 429 …).
+ */
+function refused(d: Draft, status: number, body: unknown): boolean {
+  const code = bodyCode(body);
+  if (status === 401 || (status === 403 && isAuthCode(code))) {
+    terminal(d, "signed_out", code ?? "signed_out", { kind: "signed_out", code });
+    return true;
+  }
+  if (status === 403 && code === "consent_required") {
+    terminal(d, "consent_required", code, { kind: "consent_required" });
+    return true;
+  }
+  if (status === 403) {
+    goOff(d, code ?? "live_off", RECHECK_MS);
+    return true;
+  }
+  if (status === 426) {
+    terminal(d, "update_required", "update_required", { kind: "update_required", info: body ?? null });
+    return true;
+  }
+  return false;
+}
+
 function retryAfterMs(body: unknown): number | null {
   const v = Number(bodyField(body, "retry_after"));
   return Number.isFinite(v) && v > 0 ? v * 1000 : null;
@@ -593,23 +631,7 @@ function afterSocketLoss(d: Draft, closeCode: number, wasReady: boolean): void {
 function onTicket(d: Draft, result: HttpResult<TicketAnswer>): void {
   const s = d.s;
   if (!result.ok) {
-    const code = bodyCode(result.body);
-    if (result.status === 401) {
-      terminal(d, "signed_out", code ?? "signed_out", { kind: "signed_out", code });
-      return;
-    }
-    if (result.status === 403 && code === "consent_required") {
-      terminal(d, "consent_required", code, { kind: "consent_required" });
-      return;
-    }
-    if (result.status === 403) {
-      goOff(d, code ?? "live_off", RECHECK_MS);
-      return;
-    }
-    if (result.status === 426) {
-      terminal(d, "update_required", "update_required", { kind: "update_required", info: result.body ?? null });
-      return;
-    }
+    if (refused(d, result.status, result.body)) return;
     if (result.status === 429) {
       const ms = retryAfterMs(result.body) ?? backoff(d);
       waitThenTicket(d, ms);
@@ -670,27 +692,16 @@ function ticketFailed(d: Draft, reason: string): void {
 }
 
 function onConfig(d: Draft, result: HttpResult<ConfigAnswer>): void {
-  if (!result.ok) {
-    // The 15-min recheck carries the same auth as the ticket call (§3.1): a 401 / 403 means this session can no longer
-    // use live at all, so stop and tell the app instead of rechecking a dead session every 15 min forever.
-    const code = bodyCode(result.body);
-    if (result.status === 403 && code === "consent_required") {
-      terminal(d, "consent_required", code, { kind: "consent_required" });
-      return;
-    }
-    if (result.status === 401 || result.status === 403) {
-      terminal(d, "signed_out", code ?? "signed_out", { kind: "signed_out", code });
-      return;
-    }
-    if (result.status === 426) {
-      terminal(d, "update_required", "update_required", { kind: "update_required", info: result.body ?? null });
-      return;
-    }
-  }
+  // The 15-min recheck carries the same auth as the ticket call (§3.1), so it answers a refusal the same way: a dead
+  // session stops and tells the app (no recheck forever); a 403 `live_off` / unknown stays off and rechecks.
+  if (!result.ok && refused(d, result.status, result.body)) return;
   if (result.ok && bodyField(result.body, "enabled") === true) {
     beginTicket(d);
     return;
   }
+  // Still off: show the server's current reason (it may have moved, e.g. `company_off` → `plan`).
+  const reason = result.ok ? nonEmpty(bodyField(result.body, "reason")) : null;
+  if (reason !== null) d.s.reason = reason;
   const recheckS = result.ok ? Number(bodyField(result.body, "recheck_s")) : NaN;
   timer(d, "recheck", Number.isFinite(recheckS) && recheckS > 0 ? recheckS * 1000 : RECHECK_MS);
 }
@@ -1025,11 +1036,9 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
       if (input.state === "on") {
         if (last !== undefined && ctx.now - last < TYPING_ON_GAP_MS) break;
         s.typingAt = { ...s.typingAt, [input.room]: ctx.now };
-      } else {
-        const left = { ...s.typingAt };
-        delete left[input.room];
-        s.typingAt = left;
       }
+      // `off` keeps the last `on` time: the server's 2 s window (§3.12) does not reset on `off`, so an `on` right after
+      // would be dropped there silently while this client thought it went out. The prune above bounds the map.
       d.fx.push({ type: "send", frame: { op: "typing", room: input.room, state: input.state } });
       break;
     }

@@ -1223,7 +1223,7 @@ function offThenConfig(result: Extract<LiveInput, { type: "config_result" }>["re
   return run(r1.state, { type: "config_result", gen: f.gen, result }, 900_100);
 }
 
-test("rest: in `off`, a config 401 / 403 is signed out (stop, tell the app), never another 15-min recheck", () => {
+test("rest: in `off`, a config 401 (or 403 with a session code) is signed out (stop, tell the app), never another 15-min recheck", () => {
   const revoked = offThenConfig({ ok: false, status: 401, body: { code: "session_revoked", detail: "x" } });
   assert.equal(revoked.state.phase, "signed_out");
   assert.equal(revoked.state.reason, "session_revoked");
@@ -1234,7 +1234,7 @@ test("rest: in `off`, a config 401 / 403 is signed out (stop, tell the app), nev
     [{ kind: "signed_out", code: "session_revoked" }],
   );
   assert.equal(statusOf(revoked.state).transport, "rest");
-  // A 401 with no body, and a plain 403, are signed out too.
+  // A 401 with no body, and a 403 with a session code, are signed out too (403 `live_off` stays off: f1-rest fix test).
   const bare = offThenConfig({ ok: false, status: 401 });
   assert.equal(bare.state.phase, "signed_out");
   assert.equal(bare.state.reason, "signed_out");
@@ -1327,4 +1327,95 @@ test("rest: client — typing `on` right after a reconnect goes out on the new s
     second.sent.filter((f) => f.op === "typing"),
     [{ op: "typing", room: "g12", state: "on" }],
   );
+});
+
+// ---- wave 2 fixes (portal-f1-rest review) ----
+
+test("f1-rest fix: ticket and config read a refusal by one rule — only 401 or a session code signs out", () => {
+  // [status, code, expected phase]. Same answer → same phase, whichever call got it.
+  const cases: [number, string | undefined, string][] = [
+    [401, "session_revoked", "signed_out"],
+    [401, undefined, "signed_out"],
+    [403, "session_expired", "signed_out"],
+    [403, "session_revoked", "signed_out"],
+    [403, "app_access_off", "signed_out"],
+    [403, "member_inactive", "signed_out"],
+    [403, "not_authenticated", "signed_out"],
+    [403, "authentication_failed", "signed_out"],
+    [403, "consent_required", "consent_required"],
+    [403, "live_off", "off"],
+    [403, "plan_no_app", "off"],
+    [403, "something_new", "off"],
+    [403, undefined, "off"],
+    [426, "update_required", "update_required"],
+  ];
+  for (const [status, code, phase] of cases) {
+    const result = { ok: false as const, status, ...(code ? { body: { code, detail: "x" } } : {}) };
+    const label = `${status} ${code ?? "(no body)"}`;
+    const byTicket = afterTicket(result);
+    const byConfig = offThenConfig(result);
+    assert.equal(byTicket.state.phase, phase, `ticket ${label}`);
+    assert.equal(byConfig.state.phase, phase, `config ${label}`);
+    const signedOut = (fx: LiveEffect[]) => fx.some((e) => e.type === "notify" && e.note.kind === "signed_out");
+    assert.equal(signedOut(byTicket.effects), phase === "signed_out", `ticket note ${label}`);
+    assert.equal(signedOut(byConfig.effects), phase === "signed_out", `config note ${label}`);
+    if (phase === "off") {
+      // Stay off with REST polling, recheck in 15 min, and show the server's code.
+      for (const r of [byTicket, byConfig]) {
+        assert.equal(r.state.reason, code ?? "live_off", label);
+        assert.equal(timerOf(r.effects, "recheck"), 15 * 60_000, label);
+        assert.equal(statusOf(r.state).transport, "rest", label);
+      }
+    }
+  }
+});
+
+test("f1-rest fix: client — 4403, config recheck answers 403 live_off → stays off (no sign out), rechecks, comes back", async () => {
+  const { server, client, kinds } = await started();
+  server.enabled = false;
+  server.closeAll(4403, "live_off");
+  await settle(60);
+  assert.equal(client.status.phase, "off");
+  server.configQueue.push({ ok: false, status: 403, body: { code: "live_off", detail: "Live is off." } });
+  await advance(server, 15 * 60_000, 60_000);
+  assert.equal(server.configCalls, 1);
+  assert.equal(client.status.phase, "off");
+  assert.equal(client.status.transport, "rest");
+  assert.equal(client.status.reason, "live_off");
+  assert.deepEqual(kinds("signed_out"), []);
+  server.enabled = true;
+  await advance(server, 15 * 60_000, 60_000);
+  assert.equal(server.configCalls, 2);
+  assert.equal(client.status.phase, "synced");
+});
+
+test("f1-rest fix: config 200 `enabled: false` updates the shown reason (kept when the answer names none)", () => {
+  const plan = offThenConfig({ ok: true, body: { enabled: false, reason: "plan", recheck_s: 600 } });
+  assert.equal(plan.state.phase, "off");
+  assert.equal(plan.state.reason, "plan");
+  assert.equal(statusOf(plan.state).reason, "plan");
+  assert.equal(timerOf(plan.effects, "recheck"), 600_000);
+  // No reason (or a blank one) in the answer, or a network error: the earlier reason stays.
+  assert.equal(offThenConfig({ ok: true, body: { enabled: false } }).state.reason, "company_off");
+  assert.equal(offThenConfig({ ok: true, body: { enabled: false, reason: " " } }).state.reason, "company_off");
+  assert.equal(offThenConfig({ ok: false, status: 0 }).state.reason, "company_off");
+});
+
+test("f1-rest fix: typing `off` keeps the last `on` time, so an `on` inside the server's 2 s window is not sent", () => {
+  const sent = (fx: LiveEffect[]) =>
+    fx.flatMap((e) => (e.type === "send" && e.frame.op === "typing" ? [(e.frame as { state: string }).state] : []));
+  let s = connect(initialState(CLIENT));
+  let r = run(s, { type: "typing", room: "g12", state: "on" }, 0);
+  assert.deepEqual(sent(r.effects), ["on"]);
+  r = run(r.state, { type: "typing", room: "g12", state: "off" }, 500);
+  assert.deepEqual(sent(r.effects), ["off"], "`off` always goes out");
+  assert.equal(r.state.typingAt.g12, 0, "last `on` kept");
+  r = run(r.state, { type: "typing", room: "g12", state: "on" }, 1_000);
+  assert.deepEqual(sent(r.effects), [], "server would drop it (§3.12)");
+  r = run(r.state, { type: "typing", room: "g12", state: "on" }, 2_000);
+  assert.deepEqual(sent(r.effects), ["on"]);
+  assert.equal(r.state.typingAt.g12, 2_000);
+  // `off` for a room with no recent `on` still goes out and adds nothing to the map.
+  s = run(r.state, { type: "typing", room: "a7", state: "off" }, 2_100).state;
+  assert.equal(s.typingAt.a7, undefined);
 });
