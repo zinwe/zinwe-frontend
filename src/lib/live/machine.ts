@@ -9,7 +9,8 @@
  *   waiting  = backoff before the next ticket
  *   off      = live off (ticket `enabled: false`, 4403): REST polling, recheck `GET /api/live/config/`
  *   replaced = 4409: REST polling, one new ticket when the tab becomes visible
- *   update_required (4426 / ticket 426), consent_required (ticket 403), signed_out (ticket 401): stop, tell the app
+ *   update_required (4426 / ticket or config 426), consent_required (ticket or config 403 `consent_required`),
+ *   signed_out (ticket 401; config 401 / other 403): stop, tell the app
  */
 import { maxCursor, remember } from "./ids.ts";
 import type { ClientFrame, ClientInfo, ConfigAnswer, HttpResult, LiveEvent, PollAnswer, ServerFrame, StoredCursor, TicketAnswer, TypingBy } from "./types.ts";
@@ -342,6 +343,8 @@ function dropSocket(d: Draft, code: number, reason: string): void {
   d.s.wsTicket = null;
   d.s.awaitingPong = false;
   d.s.closing = null;
+  // The server's 1-`on`-per-2-s limit is per socket (§3.12): a new socket starts with no typing history.
+  d.s.typingAt = {};
   clear(d, "handshake", "idle", "pong", "stable");
 }
 
@@ -667,6 +670,23 @@ function ticketFailed(d: Draft, reason: string): void {
 }
 
 function onConfig(d: Draft, result: HttpResult<ConfigAnswer>): void {
+  if (!result.ok) {
+    // The 15-min recheck carries the same auth as the ticket call (§3.1): a 401 / 403 means this session can no longer
+    // use live at all, so stop and tell the app instead of rechecking a dead session every 15 min forever.
+    const code = bodyCode(result.body);
+    if (result.status === 403 && code === "consent_required") {
+      terminal(d, "consent_required", code, { kind: "consent_required" });
+      return;
+    }
+    if (result.status === 401 || result.status === 403) {
+      terminal(d, "signed_out", code ?? "signed_out", { kind: "signed_out", code });
+      return;
+    }
+    if (result.status === 426) {
+      terminal(d, "update_required", "update_required", { kind: "update_required", info: result.body ?? null });
+      return;
+    }
+  }
   if (result.ok && bodyField(result.body, "enabled") === true) {
     beginTicket(d);
     return;
@@ -920,6 +940,7 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
       s.ticketGen = 0;
       s.configGen = 0;
       s.holdUntil = 0;
+      s.typingAt = {};
       break;
 
     case "ticket_result":
@@ -992,6 +1013,14 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
 
     case "typing": {
       if (!(s.phase === "synced" || s.phase === "replaying") || s.sockGen === 0) break;
+      // Forget rooms whose last `on` is older than the 2 s gap: they no longer limit anything (keeps the map small).
+      const fresh: Record<string, number> = {};
+      let pruned = false;
+      for (const [room, at] of Object.entries(s.typingAt)) {
+        if (ctx.now - at < TYPING_ON_GAP_MS) fresh[room] = at;
+        else pruned = true;
+      }
+      if (pruned) s.typingAt = fresh;
       const last = s.typingAt[input.room];
       if (input.state === "on") {
         if (last !== undefined && ctx.now - last < TYPING_ON_GAP_MS) break;

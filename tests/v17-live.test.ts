@@ -1183,3 +1183,148 @@ test("fix: client — ticket 429 `retry_after: 30` then tab shown and network ba
   assert.equal(t.server.ticketCalls, 2);
   assert.equal(t.client.status.phase, "synced");
 });
+
+// ---------- wave 2 leftovers (portal-f1-rest): findings 12–15 ----------
+
+test("rest: server-directed long-poll keeps its 10-min socket re-ask through a backoff wait, and stop forgets it", () => {
+  // (a) ticket `transport: poll` arms ws_retry (core §2: "Try the socket again every 10 minutes").
+  let r = afterTicket(ON({ transport: "poll" }));
+  assert.equal(r.state.pollByServer, true);
+  assert.equal(timerOf(r.effects, "ws_retry"), 10 * 60_000);
+  const p = effectOf(r.effects, "poll");
+  assert.ok(p);
+  // The poll fails (network) → backoff wait; the 10-min timer fires inside the wait.
+  r = run(r.state, { type: "poll_result", gen: p.gen, result: { ok: false, status: 0 } }, 599_000);
+  assert.equal(r.state.phase, "waiting");
+  r = run(r.state, { type: "timer", name: "ws_retry" }, 600_000);
+  assert.equal(effectOf(r.effects, "fetch_ticket"), undefined, "the pending retry ticket is the re-ask");
+  assert.equal(r.state.pollByServer, false);
+  r = run(r.state, { type: "timer", name: "retry" }, 600_500);
+  const t = effectOf(r.effects, "fetch_ticket");
+  assert.ok(t);
+  // Still poll → the 10-minute re-ask is armed again; it is never lost.
+  const again = run(r.state, { type: "ticket_result", gen: t.gen, result: ON({ transport: "poll" }) }, 600_600);
+  assert.equal(again.state.phase, "polling");
+  assert.equal(again.state.pollByServer, true);
+  assert.equal(timerOf(again.effects, "ws_retry"), 10 * 60_000);
+  // Stop forgets the server-directed poll and its timer.
+  const stopped = run(again.state, { type: "stop" });
+  assert.equal(stopped.state.pollByServer, false);
+  assert.ok(stopped.effects.some((e) => e.type === "clear_timer" && e.name === "ws_retry"));
+});
+
+/** Off (4403 / `enabled: false`) → the 15-min recheck fires → config answers `result`. */
+function offThenConfig(result: Extract<LiveInput, { type: "config_result" }>["result"]) {
+  const off = afterTicket({ ok: true, body: { enabled: false, reason: "company_off", recheck_s: 900 } });
+  assert.equal(off.state.phase, "off");
+  const r1 = run(off.state, { type: "timer", name: "recheck" }, 900_000);
+  const f = effectOf(r1.effects, "fetch_config");
+  assert.ok(f);
+  return run(r1.state, { type: "config_result", gen: f.gen, result }, 900_100);
+}
+
+test("rest: in `off`, a config 401 / 403 is signed out (stop, tell the app), never another 15-min recheck", () => {
+  const revoked = offThenConfig({ ok: false, status: 401, body: { code: "session_revoked", detail: "x" } });
+  assert.equal(revoked.state.phase, "signed_out");
+  assert.equal(revoked.state.reason, "session_revoked");
+  assert.equal(timerOf(revoked.effects, "recheck"), undefined);
+  assert.ok(revoked.effects.some((e) => e.type === "clear_timer" && e.name === "recheck"));
+  assert.deepEqual(
+    revoked.effects.filter((e) => e.type === "notify").map((e) => e.type === "notify" && e.note),
+    [{ kind: "signed_out", code: "session_revoked" }],
+  );
+  assert.equal(statusOf(revoked.state).transport, "rest");
+  // A 401 with no body, and a plain 403, are signed out too.
+  const bare = offThenConfig({ ok: false, status: 401 });
+  assert.equal(bare.state.phase, "signed_out");
+  assert.equal(bare.state.reason, "signed_out");
+  const forbidden = offThenConfig({ ok: false, status: 403, body: { code: "app_access_off" } });
+  assert.equal(forbidden.state.phase, "signed_out");
+  assert.equal(forbidden.state.reason, "app_access_off");
+  assert.equal(timerOf(forbidden.effects, "recheck"), undefined);
+  // Late timers do nothing after it; a new start (signed in again) works.
+  assert.equal(run(forbidden.state, { type: "timer", name: "recheck" }).effects.length, 0);
+  assert.ok(effectOf(run(forbidden.state, { type: "start", stored: null }).effects, "fetch_ticket"));
+  // 403 `consent_required` → the terms screen, as on the ticket call; accepting takes a new ticket.
+  const consent = offThenConfig({ ok: false, status: 403, body: { code: "consent_required" } });
+  assert.equal(consent.state.phase, "consent_required");
+  assert.ok(consent.effects.some((e) => e.type === "notify" && e.note.kind === "consent_required"));
+  assert.ok(effectOf(run(consent.state, { type: "consent_accepted" }).effects, "fetch_ticket"));
+  // 426 → update screen.
+  assert.equal(offThenConfig({ ok: false, status: 426, body: { code: "update_required" } }).state.phase, "update_required");
+  // Unchanged: network errors and 5xx keep rechecking.
+  for (const status of [0, 500, 502, 429]) {
+    const r = offThenConfig({ ok: false, status });
+    assert.equal(r.state.phase, "off", String(status));
+    assert.equal(timerOf(r.effects, "recheck"), 15 * 60_000);
+  }
+});
+
+test("rest: client — 4403, then the session is revoked: the config recheck signs out and stops", async () => {
+  const { server, client, kinds } = await started();
+  server.enabled = false;
+  server.closeAll(4403, "live_off");
+  await settle(60);
+  assert.equal(client.status.phase, "off");
+  server.configQueue.push({ ok: false, status: 401, body: { code: "session_revoked" } });
+  await advance(server, 15 * 60_000, 60_000);
+  assert.equal(server.configCalls, 1);
+  assert.equal(client.status.phase, "signed_out");
+  assert.equal(client.status.reason, "session_revoked");
+  assert.deepEqual(kinds("signed_out"), [{ kind: "signed_out", code: "session_revoked" }]);
+  assert.equal(server.clock.pending().length, 0, "no timer left");
+  await advance(server, 45 * 60_000, 60_000);
+  assert.equal(server.configCalls, 1);
+  assert.equal(server.ticketCalls, 1);
+});
+
+test("rest: typing history is cleared on stop, on a reconnect, and once an entry is older than the 2 s gap", () => {
+  const typing = (s: LiveState, room: string, now: number, state: "on" | "off" = "on") => run(s, { type: "typing", room, state }, now);
+  const sentTyping = (fx: LiveEffect[]) => fx.some((e) => e.type === "send" && e.frame.op === "typing");
+  let s = connect(initialState(CLIENT));
+  s = typing(s, "g12", 0).state;
+  s = typing(s, "a7", 1_000).state;
+  assert.deepEqual(Object.keys(s.typingAt).sort(), ["a7", "g12"]);
+  // Stale: at 2.5 s g12 (2.5 s old) is dropped, a7 (1.5 s old) is kept; t5 is new.
+  s = typing(s, "t5", 2_500).state;
+  assert.deepEqual(Object.keys(s.typingAt).sort(), ["a7", "t5"]);
+  assert.equal(s.typingAt.t5, 2_500);
+  // Many rooms over time never pile up: only the last 2 s stay.
+  for (let i = 0; i < 50; i++) s = typing(s, `g${100 + i}`, 10_000 + i * 1_000).state;
+  assert.ok(Object.keys(s.typingAt).length <= 2, JSON.stringify(s.typingAt));
+  // Reconnect: the socket drops 0.5 s after an `on`; the new socket gets the next `on` at once.
+  s = typing(s, "g12", 70_000).state;
+  assert.equal(s.typingAt.g12, 70_000);
+  const closed = run(s, { type: "socket_close", gen: s.sockGen, code: 1006 }, 70_100).state;
+  assert.deepEqual(closed.typingAt, {});
+  s = connect(closed, 70_200);
+  assert.equal(s.phase, "replaying");
+  const r = typing(s, "g12", 70_500);
+  assert.ok(sentTyping(r.effects), "not held back by the old socket's history");
+  // `wake` (reconnect at once) clears it too.
+  const woke = run(r.state, { type: "wake" }, 70_600).state;
+  assert.deepEqual(woke.typingAt, {});
+  // Stop clears it.
+  const stopped = run(r.state, { type: "stop" }, 70_600).state;
+  assert.deepEqual(stopped.typingAt, {});
+});
+
+test("rest: client — typing `on` right after a reconnect goes out on the new socket", async () => {
+  const { server, client } = await started();
+  const first = server.last();
+  assert.ok(first);
+  client.typing("g12", "on");
+  await settle(60);
+  server.closeAll(1006);
+  await settle(60);
+  await advance(server, 1_000);
+  const second = server.last();
+  assert.ok(second && second !== first);
+  assert.equal(client.status.phase, "synced");
+  client.typing("g12", "on");
+  await settle(60);
+  assert.deepEqual(
+    second.sent.filter((f) => f.op === "typing"),
+    [{ op: "typing", room: "g12", state: "on" }],
+  );
+});
