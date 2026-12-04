@@ -21,9 +21,10 @@ export function ChatBubble({ hidden = false }: { hidden?: boolean }): ReactEleme
   // The dock element itself hides on the Chat page (windows stay mounted, so drafts come back).
   useEffect(() => {
     if (!slot) return;
-    slot.style.display = hidden ? "none" : "";
+    const el = slot;
+    el.style.display = hidden ? "none" : "";
     return () => {
-      slot.style.display = "";
+      el.style.display = "";
     };
   }, [slot, hidden]);
 

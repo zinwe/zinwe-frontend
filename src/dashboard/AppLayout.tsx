@@ -14,6 +14,7 @@ import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChatBubble } from "./components/ChatBubble";
 import { ChatBubbleContext } from "./features/chatBubble";
 import { openGroupWin, openWin } from "./float/dock";
+import { unreadChatKeys } from "./overview/recentChats";
 import { Tour } from "./components/Tour";
 import { UpdatedTermsDialog } from "./components/UpdatedTermsDialog";
 import { CHAT_POLL_MS, CHAT_READ_EVENT } from "./features/chatEvents";
@@ -284,11 +285,7 @@ export default function AppLayout(): ReactElement {
   );
   // The Chat badge counts chats, not lines: people and groups with something unread, and chats marked as unread.
   const chatPrefs = useChatPrefs();
-  const unreadKeys = new Set([
-    ...(team ?? []).filter((m) => m.is_active && (m.unread ?? 0) > 0).map((m) => `p${m.id}`),
-    ...(groups ?? []).filter((g) => g.unread > 0).map((g) => `g${g.id}`),
-    ...chatPrefs.marked,
-  ]);
+  const unreadKeys = unreadChatKeys(team, groups, chatPrefs.marked);
   const unreadChats = chatOn ? unreadKeys.size : 0;
   const hasTeam = (team ?? []).some((m) => m.is_active);
   // Alerts badge: open "Needs attention" alerts, counted on the server.

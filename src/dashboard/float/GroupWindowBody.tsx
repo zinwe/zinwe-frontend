@@ -33,9 +33,9 @@ export function GroupWindowBody({ group, active, onGone }: { group: ChatGroup; a
   const [threadKey, setThreadKey] = useState(0);
   const flashTimer = useRef<number | undefined>(undefined);
   // The thread's key only moves while the window is active, so a minimised or hidden window never re-reads the group.
-  const frozen = useRef(`${threadKey}:${group.last_message_at ?? ""}`);
   const live = `${threadKey}:${group.last_message_at ?? ""}`;
-  if (active) frozen.current = live;
+  const [frozen, setFrozen] = useState(live);
+  if (active && frozen !== live) setFrozen(live);
 
   const jump = (key: string) => {
     setFlash(key);
@@ -57,7 +57,7 @@ export function GroupWindowBody({ group, active, onGone }: { group: ChatGroup; a
           group={group}
           people={people}
           ownerFirst={ownerFirst}
-          reloadKey={frozen.current}
+          reloadKey={frozen}
           pin={pin}
           outbox={outbox}
           flash={flash}

@@ -545,3 +545,101 @@
     min-height: 44px;
   }
 }
+
+/* ---- v1.6 HOME-02: the Chats button and its menu (board DashHome "Recent chats") ---- */
+
+.zp-overview .zh-sc {
+  position: relative;
+  display: inline-flex;
+}
+
+.zp-overview .zh-chats {
+  gap: 8px;
+}
+
+.zp-overview .zh-chats[aria-expanded="true"] {
+  background: var(--z-surface-2);
+}
+
+.zp-overview .zh-cnt {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--z-ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.zp-overview .zh-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.zp-overview .zh-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  max-height: min(520px, calc(100vh - 140px));
+  box-sizing: border-box;
+  color: var(--z-ink);
+  text-align: left;
+}
+
+.zp-overview .zh-pop *,
+.zp-overview .zh-pop *::before,
+.zp-overview .zh-pop *::after {
+  box-sizing: border-box;
+}
+
+.zp-overview .zh-side {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding-top: 4px;
+}
+
+.zp-overview .zh-side small {
+  font-size: 11px;
+  color: var(--z-ink-3);
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-chats {
+    min-height: 44px;
+  }
+
+  /* A bottom sheet on a phone (the Create sheet's look). */
+  .zp-overview .zh-pop {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: auto;
+    z-index: 80;
+    max-height: 70vh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .zp-overview .zh-pop .zf-row {
+    min-height: 56px;
+  }
+}
