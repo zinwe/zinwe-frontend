@@ -1,39 +1,57 @@
 import { useEffect, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import type { ChatBubbleRequest } from "../features/chatBubble";
+import { bringFront, closeWin, setWinMin, useDock, useViewportWidth } from "../float/dock";
+import { kept as keptOf, shown as shownOf } from "../float/dockModel";
 import { ChatWindow } from "../float/ChatWindow";
-import { closeWin, holdDock, openWin, setWinMin, useDock } from "../float/dock";
+import { dockLabel } from "../float/dockLabel";
 import { useFloatSlot } from "../float/slots";
 import "../../styles/dash13/float.css";
 
 /**
- * The floating chat (board DashFloat `wins`): each request opens a docked window beside the Chat / Support buttons,
- * up to 3 side by side (2 under 1180 px; on a phone the newest one as a bottom sheet). A window shows the alert it's
- * about, the conversation so far and the tagged composer; it can be minimised to its header and reopened.
- * AppLayout passes the latest request; picking someone already docked brings their window back. Closing the last
- * window calls `onClose`.
+ * The docked chats (board DashHome "3 chats docked"): people and groups side by side, up to 3 (2 from 761 to 1179 px;
+ * on a phone the newest as a bottom sheet, with a chip for each other open chat). Windows stay across pages: on the
+ * Chat page the dock is hidden (the page shows the same conversations) and not cleared, so drafts come back. A window
+ * that is open but not shown stays mounted, hidden, so its draft survives a resize or a chip swap.
  */
-export function ChatBubble({ request, onClose }: { request: ChatBubbleRequest; onClose: () => void }): ReactElement | null {
+export function ChatBubble({ hidden = false }: { hidden?: boolean }): ReactElement | null {
   const slot = useFloatSlot("dock");
   const wins = useDock();
+  const width = useViewportWidth();
 
-  useEffect(() => holdDock(), []);
+  // The dock element itself hides on the Chat page (windows stay mounted, so drafts come back).
   useEffect(() => {
-    openWin(request);
-  }, [request]);
+    if (!slot) return;
+    slot.style.display = hidden ? "none" : "";
+    return () => {
+      slot.style.display = "";
+    };
+  }, [slot, hidden]);
 
-  if (!slot) return null;
+  if (!slot || wins.length === 0) return null;
+  const visible = new Set(shownOf(wins, width).map((w) => w.key));
+  const chips = width <= 760 ? keptOf(wins, width) : [];
   return createPortal(
-    wins.map((w) => (
-      <ChatWindow
-        key={w.key}
-        win={w}
-        onToggle={() => setWinMin(w.key, !w.min)}
-        onClose={() => {
-          if (closeWin(w.key) === 0) onClose();
-        }}
-      />
-    )),
+    <>
+      {chips.length ? (
+        <div className="zf-chips" role="group" aria-label="Other open chats">
+          {chips.map((w) => (
+            <button key={w.key} type="button" className="zf-chip" onClick={() => bringFront(w.key)}>
+              {dockLabel(w.target)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {wins.map((w) => (
+        <ChatWindow
+          key={w.key}
+          win={w}
+          off={!visible.has(w.key)}
+          paused={hidden}
+          onToggle={() => setWinMin(w.key, !w.min)}
+          onClose={() => closeWin(w.key)}
+        />
+      ))}
+    </>,
     slot,
   );
 }

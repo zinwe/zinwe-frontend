@@ -12,7 +12,8 @@ import { Modal } from "./components/Modal";
 import { NotificationBar } from "./components/NotificationBar";
 import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChatBubble } from "./components/ChatBubble";
-import { ChatBubbleContext, type ChatBubbleRequest } from "./features/chatBubble";
+import { ChatBubbleContext } from "./features/chatBubble";
+import { openGroupWin, openWin } from "./float/dock";
 import { Tour } from "./components/Tour";
 import { UpdatedTermsDialog } from "./components/UpdatedTermsDialog";
 import { CHAT_POLL_MS, CHAT_READ_EVENT } from "./features/chatEvents";
@@ -179,15 +180,9 @@ export default function AppLayout(): ReactElement {
   const [tourClosed, setTourClosed] = useState(false);
   const [tourReplay, setTourReplay] = useState(false);
   const touring = tourReplay || (!tourClosed && user !== null && pathname === "/app" && !tourDone(user));
-  // The floating chat bubble (one at a time); pages open it with useChatBubble().
-  const [bubble, setBubble] = useState<ChatBubbleRequest | null>(null);
-  const bubbleApi = useMemo(() => ({ open: (request: ChatBubbleRequest) => setBubble(request) }), []);
-  // Opening the Chat page closes the floating bubble (the page shows the same conversation).
-  const [wasOnChatPage, setWasOnChatPage] = useState(onChatPage);
-  if (onChatPage !== wasOnChatPage) {
-    setWasOnChatPage(onChatPage);
-    if (onChatPage) setBubble(null);
-  }
+  // The docked chat windows (people and groups, float/dock.ts); pages open them with useChatBubble(). They stay
+  // across pages; on the Chat page the dock is hidden, not cleared (the page shows the same conversations).
+  const bubbleApi = useMemo(() => ({ open: openWin, openGroup: openGroupWin }), []);
   // Signing out (v1.3.5, F-22): an interaction can be due at this moment ("Before you go..."). Ask the server first,
   // briefly; on nothing due, an error or a slow answer, sign out at once. Its "Just sign out" always signs out.
   const [signoutMoment, setSignoutMoment] = useState<Announcement | null>(null);
@@ -599,13 +594,7 @@ export default function AppLayout(): ReactElement {
         </Modal>
 
         {/* No floating Chat or Support buttons (owner, 4 Nov): Chat is in the menu, Support is in Help & support. */}
-        {bubble && !onChatPage ? (
-          <ChatBubble
-            key={`${bubble.person.id}-${bubble.event?.id ?? "chat"}-${bubble.tag ?? ""}`}
-            request={bubble}
-            onClose={() => setBubble(null)}
-          />
-        ) : null}
+        <ChatBubble hidden={onChatPage} />
         {touring && !needsTerms ? <Tour steps={tourSteps(hasTeam)} onClose={closeTour} /> : null}
         {needsTerms && !leaving ? (
           // Declining the updated Terms signs out straight away: no sign-out interaction on this path.

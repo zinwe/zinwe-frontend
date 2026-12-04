@@ -15,7 +15,8 @@ import { GroupAvatar, ReportsAvatar } from "../chat/GroupAvatar";
 import { DeleteGroupDialog } from "../chat/DeleteGroupDialog";
 import { GroupDialog } from "../chat/GroupDialog";
 import { firstOf, nameList } from "../chat/groupModel";
-import { groupsAvailable, loadReports, readAllGroups, readGroup, removeGroupMessage } from "../chat/groupsSource";
+import { deleteGroupLine, markGroupRead } from "../chat/groupActions";
+import { groupsAvailable, loadReports, readAllGroups, readGroup } from "../chat/groupsSource";
 import { GroupThread } from "../chat/GroupThread";
 import { taskFromMessage } from "../chat/makeTask";
 import { clearMarked, forgetChat, MAX_PINS, setMarked, toggleMute, togglePin, useChatPrefs, usePrefsError, type ChatPrefs } from "../chat/prefs";
@@ -1093,24 +1094,19 @@ function ChatPageContent(): ReactElement {
                     window.setTimeout(() => document.getElementById("msg")?.focus(), 40);
                   }}
                   onDelete={async (m) => {
-                    try {
-                      await removeGroupMessage(selectedGroup.id, m.id);
-                      if (edit?.id === m.id) setEdit(null);
-                      say("Deleted for everyone.");
-                      setThreadKey((k) => k + 1);
-                      reloadGroups();
-                    } catch (e) {
-                      say(errorMessage(e));
+                    const failed = await deleteGroupLine(selectedGroup.id, m.id, reloadGroups);
+                    if (failed) {
+                      say(failed);
+                      return;
                     }
+                    if (edit?.id === m.id) setEdit(null);
+                    say("Deleted for everyone.");
+                    setThreadKey((k) => k + 1);
                   }}
                   onJump={flashItem}
                   onMakeTask={(m) => makeTaskFrom(m.body, m.by?.kind === "member" ? m.by.member_id : null)}
                   onGone={() => dropGroup(selectedGroup, `${selectedGroup.name} was deleted.`)}
-                  onRead={() => {
-                    void readGroup(selectedGroup.id)
-                      .then(reloadGroups)
-                      .catch(() => {});
-                  }}
+                  onRead={() => markGroupRead(selectedGroup.id, reloadGroups)}
                 />
               ) : selected ? (
                 <ChatThread

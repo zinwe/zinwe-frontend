@@ -1195,10 +1195,9 @@ textarea.zf-msg::placeholder {
   color: var(--z-ink-3);
 }
 
-@media (max-width: 1180px) {
-  .zf-win:nth-last-child(n + 3) {
-    display: none;
-  }
+/* v1.6 HOME-03: which windows show is decided in ChatBubble (3 / 2 / 1 by width); the rest are kept, hidden. */
+.zf-win.is-off {
+  display: none;
 }
 
 /* ---------- Phone ---------- */
@@ -1255,10 +1254,6 @@ textarea.zf-msg::placeholder {
   }
 
   .zf-win {
-    display: none;
-  }
-
-  .zf-win:last-child {
     display: flex;
     width: 100%;
     height: min(520px, calc(100vh - 140px));
@@ -1267,7 +1262,7 @@ textarea.zf-msg::placeholder {
     border-bottom: 0;
   }
 
-  .zf-win.is-min:last-child {
+  .zf-win.is-min {
     height: auto;
   }
 
@@ -1665,5 +1660,67 @@ dialog.zn-modal[open] {
   .zf-toast__bar span {
     animation: none;
     width: 100%;
+  }
+}
+
+/* v1.6 HOME-03 */
+.zf-wbadge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--z-danger, #d4351c);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.zf-note {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--z-line-soft);
+  color: var(--z-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zf-chips {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .zf-chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    background: var(--z-surface);
+    border: 1px solid var(--z-line);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    pointer-events: auto;
+  }
+
+  .zf-chips + .zf-win {
+    border-radius: 0;
+  }
+
+  .zf-chip {
+    flex: none;
+    max-width: 160px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--z-line);
+    border-radius: 22px;
+    background: var(--z-bg, #fff);
+    color: var(--z-ink);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

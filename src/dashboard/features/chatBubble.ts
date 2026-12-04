@@ -4,7 +4,7 @@
  * callers use `useChatBubble().open(...)`.
  */
 import { createContext, useContext } from "react";
-import type { DeviceEvent } from "../../lib/api";
+import type { ChatGroup, DeviceEvent } from "../../lib/api";
 import type { ComposerPerson, Delivery } from "../components/TaggedComposer";
 import type { Urgency } from "./messageTags";
 
@@ -23,9 +23,11 @@ export interface ChatBubbleRequest {
 
 export interface ChatBubbleApi {
   open: (request: ChatBubbleRequest) => void;
+  /** v1.6: dock a group chat beside the people (HOME-03). */
+  openGroup: (group: ChatGroup) => void;
 }
 
-export const ChatBubbleContext = createContext<ChatBubbleApi>({ open: () => undefined });
+export const ChatBubbleContext = createContext<ChatBubbleApi>({ open: () => undefined, openGroup: () => undefined });
 
 export function useChatBubble(): ChatBubbleApi {
   return useContext(ChatBubbleContext);

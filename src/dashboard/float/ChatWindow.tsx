@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cx } from "../../lib/cx";
+import type { ChatGroup } from "../../lib/api";
+import type { ChatBubbleRequest } from "../features/chatBubble";
 import { MemberChatThread } from "../components/MemberChat";
 import { TaggedComposer } from "../components/TaggedComposer";
 import { detailOf } from "../features/alertGroups";
@@ -9,7 +11,10 @@ import { presenceOf } from "../features/memberStatus";
 import { useShell } from "../shell/shellContext";
 import { formatDateTime } from "../time";
 import { ZIcon } from "../ui/ZIcon";
-import type { DockWin } from "./dock";
+import { GroupAvatar } from "../chat/GroupAvatar";
+import { groupChatHref, groupTaskHref } from "../chat/groupActions";
+import type { DockWin } from "./dockModel";
+import { GroupWindowBody } from "./GroupWindowBody";
 import { MemberAvatar } from "../team/Avatar";
 import { avatarStyle, dotColor, firstNameOf, INHERIT_TINT, initialsOf, statusLine } from "./people";
 
@@ -31,14 +36,94 @@ function slashOf(value: string): boolean {
  */
 export function ChatWindow({
   win,
+  off = false,
+  paused = false,
   onToggle,
   onClose,
 }: {
   win: DockWin;
+  /** Open but not shown at this width (kept mounted, hidden, so its draft stays). */
+  off?: boolean;
+  /** The dock is hidden behind the Chat page: nothing loads or is marked read meanwhile. */
+  paused?: boolean;
   onToggle: () => void;
   onClose: () => void;
 }): ReactElement {
-  const { request } = win;
+  const { target } = win;
+  const expanded = !win.min;
+  const active = expanded && !off && !paused;
+  // A window never loads (and so never marks anything read) until it has been shown and expanded once.
+  const [activated, setActivated] = useState(active);
+  if (active && !activated) setActivated(true);
+  const shell = useShell();
+  const unread =
+    target.kind === "person"
+      ? (shell.members?.find((m) => m.id === target.request.person.id)?.unread ?? 0)
+      : (shell.groups?.find((g) => g.id === target.group.id)?.unread ?? 0);
+  const badge = win.min && unread > 0 ? <span className="zf-wbadge" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span> : null;
+
+  if (target.kind === "group") {
+    return <GroupWindow win={win} group={shell.groups?.find((g) => g.id === target.group.id) ?? target.group} off={off} active={active} activated={activated} badge={badge} onToggle={onToggle} onClose={onClose} />;
+  }
+  return <PersonWindow win={win} request={target.request} off={off} active={active} activated={activated} badge={badge} onToggle={onToggle} onClose={onClose} />;
+}
+
+interface InnerProps {
+  win: DockWin;
+  off: boolean;
+  active: boolean;
+  activated: boolean;
+  badge: ReactElement | null;
+  onToggle: () => void;
+  onClose: () => void;
+}
+
+/** Esc closes the window, unless it's closing one of the composer's menus. */
+function escCloses(onClose: () => void) {
+  return (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.target instanceof Element && e.target.closest('[role="menu"], [role="listbox"], [aria-expanded="true"]')) return;
+    e.stopPropagation();
+    onClose();
+  };
+}
+
+function GroupWindow({ win, group, off, active, activated, badge, onToggle, onClose }: InnerProps & { group: ChatGroup }): ReactElement {
+  const expanded = !win.min;
+  const toggleLabel = expanded ? `Minimise chat with ${group.name}` : `Open chat with ${group.name}`;
+  const count = group.member_ids.length + 1;
+  return (
+    <section className={cx("zf-win", win.min && "is-min", off && "is-off")} aria-label={`Chat with ${group.name}`} onKeyDown={escCloses(onClose)}>
+      <header className="zf-whd">
+        <button type="button" className="zf-whead" aria-expanded={expanded} aria-label={toggleLabel} onClick={onToggle}>
+          <GroupAvatar group={group} size={30} />
+          <span className="zf-who">
+            <b>{group.name}</b>
+            <small>{count} {count === 1 ? "person" : "people"}</small>
+          </span>
+          {badge}
+        </button>
+        <button type="button" className="zf-ib" aria-label={toggleLabel} title={expanded ? "Minimise" : "Open"} onClick={onToggle}>
+          <ZIcon d={expanded ? P_MIN : P_MAX} size={16} stroke={2.2} />
+        </button>
+        <Link className="zf-ib" to={groupTaskHref(group.id)} aria-label={`Add a task for ${group.name} (or type /task)`} title="Add a task · or type /task">
+          <ZIcon d={P_TASK} size={16} stroke={2} />
+        </Link>
+        <Link className="zf-ib" to={groupChatHref(group.id)} aria-label={`Open the full chat with ${group.name}`} title="Open full chat">
+          <ZIcon name="external" size={15} stroke={2} />
+        </Link>
+        <button type="button" className="zf-ib" aria-label={`Close chat with ${group.name}`} title="Close" onClick={onClose}>
+          <ZIcon name="close" size={15} stroke={2.2} />
+        </button>
+      </header>
+      <div className="zf-wbody" hidden={win.min}>
+        {activated ? <GroupWindowBody group={group} active={active} onGone={onClose} /> : null}
+      </div>
+    </section>
+  );
+}
+
+function PersonWindow({ win, request, off, active, activated, badge, onToggle, onClose }: InnerProps & { request: ChatBubbleRequest }): ReactElement {
   const { person, event = null } = request;
   const expanded = !win.min;
   const navigate = useNavigate();
@@ -57,17 +142,18 @@ export function ChatWindow({
   const logRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  // Fresh replies while the window is open.
+  // Fresh replies while the window is open and shown; opening it again re-reads at once (that marks it read).
   useEffect(() => {
-    if (!expanded) return;
+    if (!active) return;
+    setThreadKey((k) => k + 1);
     const id = window.setInterval(() => setThreadKey((k) => k + 1), 20_000);
     return () => window.clearInterval(id);
-  }, [expanded]);
+  }, [active]);
 
   // Keep the newest message in view, and put the cursor in the message box when the window opens.
   useEffect(() => {
     const log = logRef.current;
-    if (!expanded || !log) return;
+    if (!active || !activated || !log) return;
     const toEnd = () => {
       log.scrollTop = log.scrollHeight;
     };
@@ -76,7 +162,7 @@ export function ChatWindow({
     watch.observe(log, { childList: true, subtree: true });
     bodyRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
     return () => watch.disconnect();
-  }, [expanded]);
+  }, [active, activated]);
 
   const clearSlash = () => {
     setSlash(false);
@@ -110,19 +196,11 @@ export function ChatWindow({
       goTask();
     }
   };
-  // Esc closes the window, unless it's closing one of the composer's menus.
-  const onKey = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
-    if (e.target instanceof Element && e.target.closest('[role="menu"], [role="listbox"], [aria-expanded="true"]')) return;
-    e.stopPropagation();
-    onClose();
-  };
-
   const toggleLabel = expanded ? `Minimise chat with ${first}` : `Open chat with ${first}`;
   const severity = event ? severityOf(event) : null;
 
   return (
-    <section className={cx("zf-win", win.min && "is-min")} aria-label={`Chat with ${person.name}`} onKeyDown={onKey}>
+    <section className={cx("zf-win", win.min && "is-min", off && "is-off")} aria-label={`Chat with ${person.name}`} onKeyDown={escCloses(onClose)}>
       <header className="zf-whd">
         <button type="button" className="zf-whead" aria-expanded={expanded} aria-label={toggleLabel} onClick={onToggle}>
           <span className="zfl-av" aria-hidden="true" style={avatarStyle(member?.role, 30)}>
@@ -133,6 +211,7 @@ export function ChatWindow({
             <b>{person.name}</b>
             <small>{sub}</small>
           </span>
+          {badge}
         </button>
         <button type="button" className="zf-ib" aria-label={toggleLabel} title={expanded ? "Minimise" : "Open"} onClick={onToggle}>
           <ZIcon d={expanded ? P_MIN : P_MAX} size={16} stroke={2.2} />
@@ -149,6 +228,8 @@ export function ChatWindow({
       </header>
 
       <div className="zf-wbody" ref={bodyRef} hidden={win.min}>
+        {!activated ? null : (
+          <>
         {event ? (
           <button
             type="button"
@@ -205,6 +286,8 @@ export function ChatWindow({
             }}
           />
         </div>
+          </>
+        )}
       </div>
     </section>
   );

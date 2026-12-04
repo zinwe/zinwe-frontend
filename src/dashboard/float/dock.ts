@@ -1,24 +1,21 @@
 /**
- * The docked chat windows (DashFloat `wins`): side by side like LinkedIn, newest on the right (nearest the list),
- * at most 3 open; opening a 4th closes the oldest. Each window is one ChatBubbleRequest. A module store, because
- * AppLayout keeps only the latest request and remounts ChatBubble when the person changes.
+ * The docked chat windows (DashFloat `wins`) as a module store, because AppLayout keeps only the latest request and
+ * the dock must survive page changes (v1.6 HOME-03). The data rules (people and groups, 3 / 2 / 1 by width, a 4th
+ * drops the oldest) live in dockModel.ts so node tests can reach them.
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { ChatGroup } from "../../lib/api";
 import type { ChatBubbleRequest } from "../features/chatBubble";
+import * as model from "./dockModel";
 
-export interface DockWin {
-  /** One window per person. */
-  key: string;
-  request: ChatBubbleRequest;
-  min: boolean;
-}
+export type { DockTarget, DockWin } from "./dockModel";
+export { MAX_WINS } from "./dockModel";
 
-export const MAX_WINS = 3;
-
-let wins: readonly DockWin[] = [];
+let wins: readonly model.DockWin[] = [];
 const listeners = new Set<() => void>();
 
-function set(next: readonly DockWin[]): void {
+function set(next: readonly model.DockWin[]): void {
+  if (next === wins) return;
   wins = next;
   listeners.forEach((l) => l());
 }
@@ -28,7 +25,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function useDock(): readonly DockWin[] {
+export function useDock(): readonly model.DockWin[] {
   return useSyncExternalStore(
     subscribe,
     () => wins,
@@ -38,32 +35,39 @@ export function useDock(): readonly DockWin[] {
 
 /** Open (or bring back, expanded and newest) the window for this request's person. */
 export function openWin(request: ChatBubbleRequest): void {
-  const key = String(request.person.id);
-  const current = wins.find((w) => w.key === key);
-  if (current && current.request === request) return;
-  set([...wins.filter((w) => w.key !== key), { key, request, min: false }].slice(-MAX_WINS));
+  set(model.openWin(wins, { kind: "person", request }));
+}
+
+/** Open (or bring back) a group's window. */
+export function openGroupWin(group: ChatGroup): void {
+  set(model.openWin(wins, { kind: "group", group }));
 }
 
 /** Close one window; returns how many are left. */
 export function closeWin(key: string): number {
-  set(wins.filter((w) => w.key !== key));
+  set(model.closeWin(wins, key));
   return wins.length;
 }
 
 export function setWinMin(key: string, min: boolean): void {
-  set(wins.map((w) => (w.key === key ? { ...w, min } : w)));
+  set(model.setWinMin(wins, key, min));
 }
 
-/* Cleared when no ChatBubble is mounted any more (closed, or the Chat page opened). A remount for a new person
-   happens in the same commit, so the check waits a tick. */
-let holders = 0;
+/** Bring a kept window to the front (a phone chip), expanded. Its draft stays: the window never unmounts. */
+export function bringFront(key: string): void {
+  const w = wins.find((x) => x.key === key);
+  if (!w) return;
+  set([...wins.filter((x) => x.key !== key), { ...w, min: false }]);
+}
 
-export function holdDock(): () => void {
-  holders += 1;
-  return () => {
-    holders -= 1;
-    window.setTimeout(() => {
-      if (holders === 0 && wins.length) set([]);
-    }, 0);
-  };
+/** The viewport width, kept fresh on resize (the dock shows 3 / 2 / 1 windows by it). */
+export function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setWidth(window.innerWidth);
+    on();
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return width;
 }
