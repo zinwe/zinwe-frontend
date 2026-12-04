@@ -14,6 +14,7 @@ import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChatBubble } from "./components/ChatBubble";
 import { ChatBubbleContext } from "./features/chatBubble";
 import { openGroupWin, openWin } from "./float/dock";
+import { SupportSheet } from "./overview/SupportSheet";
 import { unreadChatKeys } from "./overview/recentChats";
 import { Tour } from "./components/Tour";
 import { UpdatedTermsDialog } from "./components/UpdatedTermsDialog";
@@ -592,6 +593,7 @@ export default function AppLayout(): ReactElement {
 
         {/* No floating Chat or Support buttons (owner, 4 Nov): Chat is in the menu, Support is in Help & support. */}
         <ChatBubble hidden={onChatPage} />
+        <SupportSheet />
         {touring && !needsTerms ? <Tour steps={tourSteps(hasTeam)} onClose={closeTour} /> : null}
         {needsTerms && !leaving ? (
           // Declining the updated Terms signs out straight away: no sign-out interaction on this path.

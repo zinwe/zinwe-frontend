@@ -24,6 +24,7 @@ import { alertsOnly, isHandled } from "../features/events";
 import { useEventCounts } from "../features/useEventCounts";
 import { consentOf, presenceOf } from "../features/memberStatus";
 import { ChatsMenu } from "../overview/ChatsMenu";
+import { openHelpSheet } from "../overview/helpSheetStore";
 import { NeedsCard } from "../overview/NeedsCard";
 import { needsBreakdown, needsCounts } from "../overview/needs";
 import { SetupCard } from "../overview/SetupCard";
@@ -254,6 +255,9 @@ export default function OverviewPage(): ReactElement {
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
             {chatOn ? <ChatsMenu /> : null}
+            <button type="button" className="z-btn sm" onClick={openHelpSheet}>
+              Help
+            </button>
             {chatOn ? (
               <Link className="z-btn sm zn-desk-only" to="/app/tasks#new=1">
                 New task
