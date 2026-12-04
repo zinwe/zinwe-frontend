@@ -198,10 +198,6 @@ function TasksContent(): ReactElement {
       <div className="zp-tasks2 tv tv-phone">
         <div className="tv-phead">
           <h1 className="ph-h1">Tasks</h1>
-          <button type="button" className="tv-padd2" onClick={() => newTask()}>
-            <ZIcon d="M12 5v14M5 12h14" size={16} stroke={2.4} />
-            New task
-          </button>
         </div>
         <div className="tq-ph-top">
           <label className="tq-ph-search">
@@ -271,6 +267,14 @@ function TasksContent(): ReactElement {
           ))
         )}
         {panel}
+        {/* v1.6 TASK-02: New task floats above the tab bar so it is always on screen. It steps aside while the
+            New task form or a task sheet is open (the form's Save / the task's own buttons are the action there). */}
+        {creating === null && openId == null ? (
+          <button type="button" className="tv-fab" onClick={() => newTask()}>
+            <ZIcon d="M12 5v14M5 12h14" size={18} stroke={2.4} />
+            New task
+          </button>
+        ) : null}
         {toast}
       </div>
     );
@@ -280,6 +284,7 @@ function TasksContent(): ReactElement {
   return (
     <div className="zp-tasks2 tv">
       <PageHead
+        className="tv-head-stick"
         title="Tasks"
         lede="Every task you sent. What needs you comes first. Updates come live from their Zinwe app."
         actions={

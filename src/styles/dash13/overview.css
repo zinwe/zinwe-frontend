@@ -799,3 +799,16 @@ html.zn-capturing dialog.zn-modal::backdrop {
   margin: 0;
   color: var(--z-ink-3);
 }
+
+/* ---- v1.6 TASK-02: New task in a phone Home's header ---- */
+
+.zp-overview .zh-newtask-phone {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-newtask-phone {
+    display: inline-flex;
+    min-height: 44px;
+  }
+}

@@ -259,9 +259,15 @@ export default function OverviewPage(): ReactElement {
               Help
             </button>
             {chatOn ? (
-              <Link className="z-btn sm zn-desk-only" to="/app/tasks#new=1">
-                New task
-              </Link>
+              <>
+                <Link className="z-btn sm zn-desk-only" to="/app/tasks#new=1">
+                  New task
+                </Link>
+                {/* v1.6 TASK-02: a phone Home has its own New task (the desktop one is hidden there). */}
+                <Link className="z-btn sm zh-newtask-phone" to="/app/tasks#new=1">
+                  New task
+                </Link>
+              </>
             ) : null}
             <Link className="z-btn sm dark zn-desk-only" to="/app/team#add=1">
               Add a person

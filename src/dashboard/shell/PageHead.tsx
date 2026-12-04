@@ -20,6 +20,7 @@ export function PageHead({
   actions,
   id,
   phoneLede,
+  className,
 }: {
   label?: ReactNode;
   title: ReactNode;
@@ -28,11 +29,13 @@ export function PageHead({
   id?: string;
   /** Show the lede on a phone too (default: yes, except on People & PCs, Alerts and Tasks). */
   phoneLede?: boolean;
+  /** An extra class on the header (e.g. `tv-head-stick`: sticky on Tasks). */
+  className?: string;
 }): ReactElement {
   const { pathname } = useLocation();
   const ledeOnPhone = phoneLede ?? !NO_PHONE_LEDE.has(activeFor(pathname));
   return (
-    <header className="zn-head">
+    <header className={className ? `zn-head ${className}` : "zn-head"}>
       <div className="zn-head__text">
         {label ? <span className="z-lbl">{label}</span> : null}
         <h1 id={id} style={label ? undefined : { marginTop: 0 }}>
