@@ -455,7 +455,12 @@ export function NeedsCard({
                     const saved = await team.act.action(t.id, { action: "approve" });
                     setLast(
                       saved.myUndo
-                        ? { text: "Approved ·", ms: 3000, undo: () => void team.act.undo(saved).then((failed) => setLast({ text: failed ?? "Undone." })) }
+                        ? { text: "Approved ·", ms: 3000, undo: () => {
+                            // The Undo button goes at once: a second click would only answer "nothing to undo".
+                            setLast({ text: "Undoing…" });
+                            void team.act.undo(saved).then((failed) => setLast({ text: failed ?? "Undone." }));
+                          },
+                        }
                         : { text: `Approved. ${dir ? namesOf(dir, t.people) : who} see${t.people.length === 1 ? "s" : ""} it in the Zinwe app.` },
                     );
                   } catch (err) {

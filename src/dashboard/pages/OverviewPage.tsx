@@ -255,8 +255,9 @@ export default function OverviewPage(): ReactElement {
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
             {chatOn ? <ChatsMenu /> : null}
-            <button type="button" className="z-btn sm" onClick={openHelpSheet}>
-              Help
+            <button type="button" className="z-btn sm zh-support" onClick={openHelpSheet}>
+              <ZIcon name="help" size={15} stroke={2} />
+              Support
             </button>
             {chatOn ? (
               <>

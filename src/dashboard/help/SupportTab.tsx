@@ -1,28 +1,28 @@
 import { useState, type FormEvent, type ReactElement } from "react";
+import { FAQS } from "../../content/help";
 import { ApiError, errorMessage, openSupportTicket } from "../../lib/api";
 import { openSupport, showSupportButton } from "./supportBridge";
 import { Spinner } from "../ui/States";
 import { useTip } from "../ui/useTip";
 import { TipBody } from "../ui/Tooltip";
 
-const FAQS: ReadonlyArray<[string, string]> = [
-  ["A PC says Offline. Is it still protected?", "Yes. Rules keep working with the last settings, and work times are saved on the PC until it reconnects."],
-  ["Someone lost their Member ID or left.", "Open Team & PCs. Copy their ID again, or Remove them to free the PC slot."],
-  ["How fast do rule changes reach PCs?", "Within about a minute for PCs that are online."],
-  ["Can my team see Zinwe is running?", "Yes. The Zinwe window is in the taskbar corner and lists what it records."],
-];
-
 /**
  * Help → Support (board DashHelp): message the Zinwe team (a real support conversation, POST support/tickets/,
  * answered by email and in the floating Support panel), bring back a hidden Support button, and common questions.
  */
-export function SupportTab({ email }: { email: string }): ReactElement {
+export function SupportTab({ email, openFaq = 0 }: { email: string; openFaq?: number }): ReactElement {
   const tip = useTip();
   const [ask, setAsk] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
-  const [faq, setFaq] = useState(0);
+  const [faq, setFaq] = useState(openFaq);
+  // A link from Home search (#tab=support&faq=<i>) opens that answer, also when this tab is already showing.
+  const [seenFaq, setSeenFaq] = useState(openFaq);
+  if (openFaq !== seenFaq) {
+    setSeenFaq(openFaq);
+    setFaq(openFaq);
+  }
   const [shown, setShown] = useState(false);
   const empty = !ask.trim();
 
@@ -110,7 +110,7 @@ export function SupportTab({ email }: { email: string }): ReactElement {
         <h2 id="faq-h" style={{ fontSize: 18, marginBottom: 8 }}>
           Common questions
         </h2>
-        {FAQS.map(([q, a], i) => (
+        {FAQS.map(({ q, a }, i) => (
           <div key={q} style={{ borderTop: "1px solid #F5F5F5" }}>
             <button type="button" className="zhp-faq" aria-expanded={faq === i} onClick={() => setFaq(faq === i ? -1 : i)}>
               <span>{q}</span>

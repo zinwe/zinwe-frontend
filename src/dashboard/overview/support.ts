@@ -18,8 +18,8 @@ export interface SupportRow {
 export const SUPPORT_ROWS: readonly SupportRow[] = [
   { id: "report", label: "Report a problem", sub: "We add a screenshot and your device details", category: "problem" },
   { id: "ask", label: "Ask support", sub: "Message the Zinwe team", category: "question" },
-  { id: "search", label: "Search help", sub: "Guides and common questions", category: null },
-  { id: "idea", label: "Request a feature", sub: "Tell us what is missing", category: "idea" },
+  { id: "search", label: "Search help", sub: "Setup steps and common questions", category: null },
+  { id: "idea", label: "Request a feature", sub: "Tell us what would help your team", category: "idea" },
   { id: "billing", label: "Billing question", sub: "Plans, invoices and payments", category: "billing" },
 ];
 
@@ -54,7 +54,7 @@ export function searchHelp(query: string, steps: ReadonlyArray<{ title: string; 
   };
   const hits: HelpHit[] = [
     ...steps.filter((s) => has(`${s.title} ${s.body}`)).map((s): HelpHit => ({ kind: "step", title: s.title, body: s.body, to: "/app/help#tab=get-started" })),
-    ...faqs.filter((f) => has(`${f.q} ${f.a}`)).map((f): HelpHit => ({ kind: "faq", title: f.q, body: f.a, to: "/app/help#tab=support" })),
+    ...faqs.flatMap((f, i) => (has(`${f.q} ${f.a}`) ? [{ kind: "faq", title: f.q, body: f.a, to: `/app/help#tab=support&faq=${i}` } as HelpHit] : [])),
   ];
   return hits.slice(0, HELP_RESULTS_MAX);
 }

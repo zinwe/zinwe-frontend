@@ -12,7 +12,7 @@ import { recentChats, type RecentChat } from "./recentChats";
 import "../../styles/dash13/float.css";
 
 /**
- * The Home "Chats" button (v1.6 HOME-02, board DashHome "Recent chats"): the unread count on the button (the same
+ * The Home "Chat" button (v1.6 HOME-02, board DashHome "Recent chats"): the unread count on the button (the same
  * number as the sidebar Chat badge), and a menu of the chats that matter now, unread first then newest. Picking one
  * docks its window (a bottom sheet on a phone). Arrow keys move, Esc closes and returns focus to the button.
  */
@@ -62,7 +62,8 @@ export function ChatsMenu(): ReactElement {
   return (
     <span className="zh-sc" onKeyDown={onKey}>
       <button ref={button} type="button" className="z-btn sm zh-chats" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
-        Chats
+        <ZIcon name="chat" size={15} stroke={2} />
+        Chat
         {unreadChats > 0 ? (
           <span className="zh-cnt" aria-label={`${unreadChats} unread`}>
             {unreadChats > 99 ? "99+" : unreadChats}
@@ -75,7 +76,7 @@ export function ChatsMenu(): ReactElement {
           <section className="zfl-panel zh-pop" aria-label="Recent chats">
             <header className="zf-phead">
               <b>Recent chats</b>
-              <small>{unreadChats > 0 ? "Unread first, then the newest." : "The newest chats."}</small>
+              <small>{unreadChats > 0 ? `${unreadChats} ${unreadChats === 1 ? "chat" : "chats"} with new messages` : "The newest chats."}</small>
             </header>
             {rows.length === 0 ? (
               <div className="zf-pempty">
@@ -110,7 +111,7 @@ export function ChatsMenu(): ReactElement {
               </ul>
             )}
             <Link className="zf-pall" to="/app/chat" onClick={() => close(false)}>
-              Open full chat <ZIcon name="external" size={13} stroke={2} />
+              Open full chat →
             </Link>
           </section>
         </>

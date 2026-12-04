@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FAQS } from "../../content/help";
 import { useAuth } from "../../auth/authContext";
 import { usePageMeta } from "../../hooks/usePageMeta";
 import { FeedbackForm } from "../components/FeedbackForm";
@@ -30,6 +31,12 @@ function tabFromHash(hash: string): Tab | null {
   const raw = new URLSearchParams(hash.slice(1)).get("tab")?.toLowerCase() ?? "";
   if ((TABS as readonly { key: string }[]).some((t) => t.key === raw)) return raw as Tab;
   return ALIAS[raw] ?? null;
+}
+
+/** `#tab=support&faq=<i>` (from the Home help search) opens that common question; anything else opens the first. */
+function faqFromHash(hash: string): number {
+  const n = Number(new URLSearchParams(hash.slice(1)).get("faq"));
+  return Number.isInteger(n) && n >= 0 && n < FAQS.length ? n : 0;
 }
 
 /**
@@ -78,7 +85,7 @@ export default function HowToUsePage(): ReactElement {
         />
         <div id="hp-panel" className="zp-panel" role="tabpanel" aria-labelledby={`hp-tab-${tab}`}>
           {tab === "get-started" ? <GetStarted userId={user?.id} /> : null}
-          {tab === "support" ? <SupportTab email={user?.email ?? ""} /> : null}
+          {tab === "support" ? <SupportTab email={user?.email ?? ""} openFaq={faqFromHash(hash)} /> : null}
           {tab === "issue" ? (
             <section className="z-card zp-card mid" aria-label="Report an issue">
               <IssueForm page="/app/help#tab=issue" showHistory heading />

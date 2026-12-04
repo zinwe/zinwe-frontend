@@ -29,7 +29,9 @@ test("ticketFor: ask, idea and billing send their category and the page; empty t
 test("searchHelp: 'offline' finds the FAQ about an Offline PC", () => {
   const hits = searchHelp("offline", GUIDE_STEPS, FAQS);
   assert.ok(hits.some((h) => h.kind === "faq" && h.title.startsWith("A PC says")));
-  assert.equal(hits.find((h) => h.kind === "faq")?.to, "/app/help#tab=support");
+  assert.equal(hits.find((h) => h.kind === "faq")?.to, "/app/help#tab=support&faq=0", "a hit opens its own answer on the Support tab");
+  const last = FAQS.length - 1;
+  assert.equal(searchHelp(FAQS[last]!.q, GUIDE_STEPS, FAQS).find((h) => h.kind === "faq")?.to, `/app/help#tab=support&faq=${last}`);
 });
 
 test("searchHelp: case does not matter, words may come in any order, a miss is empty", () => {

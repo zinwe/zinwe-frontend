@@ -13,7 +13,7 @@ import { NotificationBar } from "./components/NotificationBar";
 import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChatBubble } from "./components/ChatBubble";
 import { ChatBubbleContext } from "./features/chatBubble";
-import { openGroupWin, openWin } from "./float/dock";
+import { clearDock, openGroupWin, openWin } from "./float/dock";
 import { SupportSheet } from "./overview/SupportSheet";
 import { unreadChatKeys } from "./overview/recentChats";
 import { Tour } from "./components/Tour";
@@ -185,6 +185,13 @@ export default function AppLayout(): ReactElement {
   // The docked chat windows (people and groups, float/dock.ts); pages open them with useChatBubble(). They stay
   // across pages; on the Chat page the dock is hidden, not cleared (the page shows the same conversations).
   const bubbleApi = useMemo(() => ({ open: openWin, openGroup: openGroupWin }), []);
+  // The dock is a module store that outlives this component, and sign-out does not reload the page: empty it when this
+  // layout goes away and whenever the signed-in account changes, so another owner never sees the last one's chats.
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    clearDock();
+    return clearDock;
+  }, [userId]);
   // Signing out (v1.3.5, F-22): an interaction can be due at this moment ("Before you go..."). Ask the server first,
   // briefly; on nothing due, an error or a slow answer, sign out at once. Its "Just sign out" always signs out.
   const [signoutMoment, setSignoutMoment] = useState<Announcement | null>(null);

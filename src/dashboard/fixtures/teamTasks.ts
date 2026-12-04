@@ -316,7 +316,7 @@ function summarise(db: Db, t: TeamTaskJson): void {
   const readAt = db.read[t.id] ?? 0;
   const u = db.undo?.[t.id];
   const left = u ? Math.floor((u.until - Date.now()) / 1000) : 0;
-  t.my_undo = u && left > 0 ? { activity_id: u.activityId, action: u.action, until: new Date(u.until).toISOString(), seconds_left: left } : null;
+  t.my_undo = u && left > 0 ? { activity_id: u.activityId, action: { approve: "approved", reopen: "reopened", cancel: "cancelled" }[u.action] ?? u.action, until: new Date(u.until).toISOString(), seconds_left: left } : null;
   t.chat = {
     count: mine.length,
     unread: mine.filter((l) => l.by.kind === "member" && Date.parse(l.at) > readAt).length,

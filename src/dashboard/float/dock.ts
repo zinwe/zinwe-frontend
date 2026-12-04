@@ -11,54 +11,32 @@ import * as model from "./dockModel";
 export type { DockTarget, DockWin } from "./dockModel";
 export { MAX_WINS } from "./dockModel";
 
-let wins: readonly model.DockWin[] = [];
-const listeners = new Set<() => void>();
-
-function set(next: readonly model.DockWin[]): void {
-  if (next === wins) return;
-  wins = next;
-  listeners.forEach((l) => l());
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+const store = model.createDockStore();
 
 export function useDock(): readonly model.DockWin[] {
-  return useSyncExternalStore(
-    subscribe,
-    () => wins,
-    () => wins,
-  );
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
 /** Open (or bring back, expanded and newest) the window for this request's person. */
 export function openWin(request: ChatBubbleRequest): void {
-  set(model.openWin(wins, { kind: "person", request }));
+  store.open({ kind: "person", request });
 }
 
 /** Open (or bring back) a group's window. */
 export function openGroupWin(group: ChatGroup): void {
-  set(model.openWin(wins, { kind: "group", group }));
+  store.open({ kind: "group", group });
 }
 
 /** Close one window; returns how many are left. */
-export function closeWin(key: string): number {
-  set(model.closeWin(wins, key));
-  return wins.length;
-}
+export const closeWin = store.close;
 
-export function setWinMin(key: string, min: boolean): void {
-  set(model.setWinMin(wins, key, min));
-}
+export const setWinMin = store.setMin;
 
 /** Bring a kept window to the front (a phone chip), expanded. Its draft stays: the window never unmounts. */
-export function bringFront(key: string): void {
-  const w = wins.find((x) => x.key === key);
-  if (!w) return;
-  set([...wins.filter((x) => x.key !== key), { ...w, min: false }]);
-}
+export const bringFront = store.front;
+
+/** Empty the dock: the session ended (sign-out or another account), so no chat of the last account may remain. */
+export const clearDock = store.clear;
 
 /** The viewport width, kept fresh on resize (the dock shows 3 / 2 / 1 windows by it). */
 export function useViewportWidth(): number {

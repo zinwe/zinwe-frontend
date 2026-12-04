@@ -56,3 +56,33 @@ export function shown(wins: readonly DockWin[], width: number): readonly DockWin
 export function kept(wins: readonly DockWin[], width: number): readonly DockWin[] {
   return wins.slice(0, Math.max(0, wins.length - visibleCount(width)));
 }
+
+/** The dock's store without React: the current windows, a subscribe, and `clear` for when the session ends. */
+export function createDockStore() {
+  let wins: readonly DockWin[] = [];
+  const listeners = new Set<() => void>();
+  const set = (next: readonly DockWin[]): void => {
+    if (next === wins) return;
+    wins = next;
+    listeners.forEach((l) => l());
+  };
+  return {
+    get: (): readonly DockWin[] => wins,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    open: (target: DockTarget): void => set(openWin(wins, target)),
+    close: (key: string): number => {
+      set(closeWin(wins, key));
+      return wins.length;
+    },
+    setMin: (key: string, min: boolean): void => set(setWinMin(wins, key, min)),
+    front(key: string): void {
+      const w = wins.find((x) => x.key === key);
+      if (w) set([...wins.filter((x) => x.key !== key), { ...w, min: false }]);
+    },
+    /** Sign-out or another account: nothing of the last account's chats may stay. */
+    clear: (): void => set(wins.length ? [] : wins),
+  };
+}

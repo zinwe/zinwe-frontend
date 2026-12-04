@@ -10,6 +10,11 @@ import type { ReplyTarget } from "../chat/reply";
 import { useShell } from "../shell/shellContext";
 import { peopleOf } from "../tasks/model";
 import { TaskCard, useTeamTasks } from "../tasks2";
+import "../../styles/dash13/tasks.css";
+import "../../styles/dash13/chat.css";
+import "../tasks2/tasks2.css";
+// The group window is reachable from Home, before the Chat page was ever visited: it loads the thread, composer and
+// task-card styles itself (same order as TeamChatPage) instead of relying on that page having been opened.
 
 /**
  * The body of a docked GROUP window (v1.6 HOME-03): the group's thread with task cards and the same composer as the

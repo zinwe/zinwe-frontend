@@ -19,15 +19,15 @@ function detailsLine(): string {
 }
 
 /**
- * The Home "Help and support" sheet (v1.6 HOME-01, board DashHome): five rows and a step each. A dialog on desktop, a
- * bottom sheet on a phone (the shared Modal). Opened from the Home header Help button and the phone Create sheet.
+ * The Home "Help and support" sheet (v1.6 HOME-01, board DashHome): five rows and a step each. A popover under the Support
+ * button on desktop (top right, like the board), a bottom sheet on a phone (the shared Modal). Opened from the Home header Help button and the phone Create sheet.
  * Report a problem sends an issue report with a screenshot and the device line; Ask support, Request a feature and
  * Billing send support tickets; Search help looks through the guide and the common questions.
  */
 export function SupportSheet(): ReactElement | null {
   const open = useHelpSheetOpen();
   return (
-    <Modal open={open} onClose={closeHelpSheet} title="Help and support" sub="We usually reply within a working day.">
+    <Modal open={open} onClose={closeHelpSheet} className="zh-support-pop" title="Help and support" sub="We usually reply within a working day.">
       <SheetBody />
     </Modal>
   );
@@ -46,7 +46,7 @@ function SheetBody(): ReactElement {
           <li key={row.id}>
             <button type="button" className="zh-sup-row" onClick={() => setStep({ kind: "row", row })}>
               <span className="zh-sup-ic" aria-hidden="true">
-                <ZIcon name={row.id === "search" ? "search" : row.id === "report" ? "issue" : row.id === "billing" ? "payment" : "chat"} size={18} />
+                <ZIcon name={row.id === "search" ? "search" : row.id === "report" ? "issue" : row.id === "billing" ? "payment" : row.id === "idea" ? "feedback" : "chat"} size={18} />
               </span>
               <span className="zh-sup-tx">
                 <b>{row.label}</b>

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatGroup } from "../src/lib/api/chat.ts";
 import type { ChatBubbleRequest } from "../src/dashboard/features/chatBubble.ts";
-import { closeWin, keyOf, kept, openWin, setWinMin, shown, visibleCount, type DockTarget, type DockWin } from "../src/dashboard/float/dockModel.ts";
+import { closeWin, createDockStore, keyOf, kept, openWin, setWinMin, shown, visibleCount, type DockTarget, type DockWin } from "../src/dashboard/float/dockModel.ts";
 
 const person = (id: number): DockTarget => ({ kind: "person", request: { person: { id, name: `P${id}` } } as unknown as ChatBubbleRequest });
 const group = (id: number): DockTarget => ({ kind: "group", group: { id, name: `G${id}` } as unknown as ChatGroup });
@@ -59,4 +59,32 @@ test("minimise keeps the order; closing the last leaves none", () => {
   assert.equal(w[0].min, true);
   w = closeWin(closeWin(w, "p1"), "g2");
   assert.equal(w.length, 0);
+});
+
+test("store: clear empties the dock and tells subscribers (sign-out must not leave the last account's chats)", () => {
+  const store = createDockStore();
+  let calls = 0;
+  const off = store.subscribe(() => calls++);
+  store.open(person(1));
+  store.open(group(2));
+  assert.deepEqual(keys(store.get()), ["p1", "g2"]);
+  store.clear();
+  assert.deepEqual(store.get(), []);
+  assert.equal(calls, 3);
+  store.clear();
+  assert.equal(calls, 3, "clearing an empty dock is silent");
+  off();
+  store.open(person(3));
+  assert.equal(calls, 3, "unsubscribed");
+});
+
+test("store: close reports what is left; front brings a window back expanded and newest", () => {
+  const store = createDockStore();
+  store.open(person(1));
+  store.open(person(2));
+  store.setMin("p1", true);
+  store.front("p1");
+  assert.deepEqual(keys(store.get()), ["p2", "p1"]);
+  assert.equal(store.get()[1]?.min, false);
+  assert.equal(store.close("p2"), 1);
 });

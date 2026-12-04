@@ -553,7 +553,8 @@
   display: inline-flex;
 }
 
-.zp-overview .zh-chats {
+.zp-overview .zh-chats,
+.zp-overview .zh-support {
   gap: 8px;
 }
 
@@ -620,7 +621,8 @@
 }
 
 @media (max-width: 760px) {
-  .zp-overview .zh-chats {
+  .zp-overview .zh-chats,
+  .zp-overview .zh-support {
     min-height: 44px;
   }
 
@@ -687,9 +689,9 @@ html.zn-capturing dialog.zn-modal::backdrop {
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: #fdebdc;
-  color: #8a3a04;
+  border-radius: 50%;
+  background: var(--z-surface-2);
+  color: var(--z-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -810,5 +812,21 @@ html.zn-capturing dialog.zn-modal::backdrop {
   .zp-overview .zh-newtask-phone {
     display: inline-flex;
     min-height: 44px;
+  }
+}
+
+/* Desktop: the Help and support sheet is a popover at the top right, under the Support button (board DashHome);
+   a phone keeps the bottom sheet. The backdrop stays clear so the page reads behind it. */
+@media (min-width: 761px) {
+  dialog.zn-modal.zh-support-pop {
+    width: 380px;
+    margin: 0;
+    inset: 88px 28px auto auto;
+    max-height: calc(100dvh - 112px);
+    box-shadow: 0 16px 40px -12px rgba(20, 18, 16, 0.3);
+  }
+
+  dialog.zn-modal.zh-support-pop::backdrop {
+    background: transparent;
   }
 }
