@@ -121,6 +121,10 @@ export interface LiveState {
   /** Local time live stopped being healthy while polls were stretched (the 20 s grace runs from here). */
   downSince: number | null;
   typingAt: Readonly<Record<string, number>>;
+  /** Local time before which `visible` / `wake` may not take a ticket early (a ticket 429 `retry_after`, a 4429). */
+  holdUntil: number;
+  /** Polling because the ticket said `transport: "poll"` (not the 3-failures ladder); a 10-minute re-ticket is armed. */
+  pollByServer: boolean;
 }
 
 export function initialState(client: ClientInfo): LiveState {
@@ -155,6 +159,8 @@ export function initialState(client: ClientInfo): LiveState {
     stretch: false,
     downSince: null,
     typingAt: {},
+    holdUntil: 0,
+    pollByServer: false,
   };
 }
 
@@ -177,7 +183,9 @@ export type LiveInput =
   | { type: "wake" }
   | { type: "typing"; room: string; state: "on" | "off" }
   /** The member accepted the terms (`POST /api/member/consent/` succeeded, §4.5). */
-  | { type: "consent_accepted" };
+  | { type: "consent_accepted" }
+  /** The driver caught a throw while stepping or running an effect: recover so the machine never sits with no timer. */
+  | { type: "fault" };
 
 /** What the app hears (client.ts `on`). */
 export type LiveNote =
@@ -299,8 +307,8 @@ function storeCursor(d: Draft, raw: unknown, force = false): void {
   d.fx.push({ type: "store_cursor", value: { subject: d.s.subject, cursor: next } });
 }
 
-function setClock(d: Draft, serverTime: string | undefined): void {
-  if (!serverTime) return;
+function setClock(d: Draft, serverTime: unknown): void {
+  if (typeof serverTime !== "string" || !serverTime) return;
   const ms = Date.parse(serverTime);
   if (Number.isFinite(ms)) d.s.clock = { server: ms, local: d.ctx.now };
 }
@@ -371,6 +379,7 @@ function resetLadder(d: Draft): void {
   d.s.mode = "ws";
   d.s.wsProbe = false;
   d.s.wsFailures = [];
+  d.s.pollByServer = false;
   clear(d, "ws_retry");
 }
 
@@ -408,6 +417,46 @@ function bodyCode(body: unknown): string | null {
 function retryAfterMs(body: unknown): number | null {
   const v = Number(bodyField(body, "retry_after"));
   return Number.isFinite(v) && v > 0 ? v * 1000 : null;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function nonEmpty(v: unknown): string | null {
+  return typeof v === "string" && v.trim() !== "" ? v : null;
+}
+
+/**
+ * A 200 ticket body, read leniently. `null` = not a ticket answer: no JSON (an nginx SPA fallback answering HTML),
+ * JSON `null`, or `enabled: true` without a ticket, a subject or the URL this connection needs.
+ */
+export function readTicket(body: unknown, mode: "ws" | "poll"): TicketAnswer | null {
+  if (!isRecord(body)) return null;
+  if (body.enabled === false) {
+    const recheck = Number(body.recheck_s);
+    return { enabled: false, reason: nonEmpty(body.reason) ?? "live_off", ...(Number.isFinite(recheck) && recheck > 0 ? { recheck_s: recheck } : {}) };
+  }
+  if (body.enabled !== true) return null;
+  const transport = body.transport === "poll" ? "poll" : "ws";
+  const ticket = nonEmpty(body.ticket);
+  const subject = nonEmpty(body.subject);
+  const wsUrl = nonEmpty(body.ws_url) ?? "";
+  const pollUrl = nonEmpty(body.poll_url) ?? "";
+  const needed = transport === "poll" || mode === "poll" ? pollUrl : wsUrl;
+  if (ticket === null || subject === null || needed === "") return null;
+  const heartbeat = Number(body.heartbeat_s);
+  return {
+    enabled: true,
+    transport,
+    ticket,
+    expires_in: Number(body.expires_in) || 60,
+    ws_url: wsUrl,
+    poll_url: pollUrl,
+    head: toCursor(body.head) ?? "",
+    heartbeat_s: Number.isFinite(heartbeat) ? heartbeat : 0,
+    subject,
+  };
 }
 
 /** A new event: dedupe by id, hand it to the app, then store the cursor (§3.8: write it after the event is applied). */
@@ -470,6 +519,7 @@ function sendPing(d: Draft): void {
 function switchToPoll(d: Draft): void {
   d.s.mode = "poll";
   d.s.wsProbe = false;
+  d.s.pollByServer = false;
   d.s.wsFailures = [];
   timer(d, "ws_retry", WS_RETRY_MS);
 }
@@ -478,8 +528,10 @@ function switchToPoll(d: Draft): void {
  * The socket is gone (`code` from the server, or one the client picked when it gave up). Decide what comes next
  * (§3.10, §3.13). `wasReady` = the handshake had reached `ready`.
  */
-function afterSocketLoss(d: Draft, code: number, wasReady: boolean): void {
+function afterSocketLoss(d: Draft, closeCode: number, wasReady: boolean): void {
   const closing = d.s.closing;
+  // The server said why in a `closing` frame, but the close itself got lost (TCP reset, a proxy): 1005 / 1006 then.
+  const code = (closeCode === 1005 || closeCode === 1006) && closing && Number.isFinite(closing.code) ? closing.code : closeCode;
   dropSocket(d, 1000, "lost");
   unhealthy(d);
   d.s.phase = "waiting";
@@ -525,8 +577,9 @@ function afterSocketLoss(d: Draft, code: number, wasReady: boolean): void {
     return;
   }
   if (code === 4429) {
-    const ms = backoff(d);
-    waitThenTicket(d, Math.max(ms, Math.round(TOO_MANY_START_MS * (1 - JITTER + d.ctx.rand * 2 * JITTER))));
+    const ms = Math.max(backoff(d), Math.round(TOO_MANY_START_MS * (1 - JITTER + d.ctx.rand * 2 * JITTER)));
+    waitThenTicket(d, ms);
+    d.s.holdUntil = d.ctx.now + ms;
     return;
   }
   waitThenTicket(d, backoff(d));
@@ -555,18 +608,22 @@ function onTicket(d: Draft, result: HttpResult<TicketAnswer>): void {
       return;
     }
     if (result.status === 429) {
-      waitThenTicket(d, retryAfterMs(result.body) ?? backoff(d));
+      const ms = retryAfterMs(result.body) ?? backoff(d);
+      waitThenTicket(d, ms);
+      s.holdUntil = d.ctx.now + ms;
       s.reason = "rate_limited";
       return;
     }
-    s.ticketFailures += 1;
-    s.reason = result.status === 0 ? "network" : `ticket_${result.status}`;
-    if (s.ticketFailures >= TICKET_FAILS_TO_REST) rest(d);
-    waitThenTicket(d, backoff(d));
+    ticketFailed(d, result.status === 0 ? "network" : `ticket_${result.status}`);
     return;
   }
 
-  const answer = result.body;
+  const answer = readTicket(result.body, s.mode);
+  if (answer === null) {
+    // A 200 that is not a ticket answer counts as a failed call, never as a crash with no timer left.
+    ticketFailed(d, "ticket_bad_answer");
+    return;
+  }
   s.ticketFailures = 0;
   if (!answer.enabled) {
     goOff(d, answer.reason, (answer.recheck_s ?? RECHECK_MS / 1000) * 1000);
@@ -583,17 +640,39 @@ function onTicket(d: Draft, result: HttpResult<TicketAnswer>): void {
   s.heartbeatMs = (answer.heartbeat_s > 0 ? answer.heartbeat_s : DEFAULT_HEARTBEAT_S) * 1000;
   s.reason = null;
 
-  if (answer.transport === "poll" || s.mode === "poll") startPoll(d, answer.ticket, answer.poll_url);
+  if (answer.transport === "poll" && s.mode !== "poll") {
+    // The server put this client on long-poll: ask again every 10 minutes whether the socket is allowed (§2).
+    s.wsProbe = false;
+    if (!s.pollByServer) {
+      s.pollByServer = true;
+      timer(d, "ws_retry", WS_RETRY_MS);
+    }
+    startPoll(d, answer.ticket, answer.poll_url);
+    return;
+  }
+  if (s.pollByServer && s.mode !== "poll") {
+    s.pollByServer = false;
+    clear(d, "ws_retry");
+  }
+  if (s.mode === "poll") startPoll(d, answer.ticket, answer.poll_url);
   else openSocket(d, answer.ticket, answer.ws_url);
 }
 
+/** The ticket call failed (network, 5xx, or a 200 nobody can read): back off; 3 in a row → REST intervals (§2). */
+function ticketFailed(d: Draft, reason: string): void {
+  d.s.ticketFailures += 1;
+  d.s.reason = reason;
+  if (d.s.ticketFailures >= TICKET_FAILS_TO_REST) rest(d);
+  waitThenTicket(d, backoff(d));
+}
+
 function onConfig(d: Draft, result: HttpResult<ConfigAnswer>): void {
-  if (result.ok && result.body.enabled) {
+  if (result.ok && bodyField(result.body, "enabled") === true) {
     beginTicket(d);
     return;
   }
-  const recheck = result.ok && result.body.recheck_s ? result.body.recheck_s * 1000 : RECHECK_MS;
-  timer(d, "recheck", recheck);
+  const recheckS = result.ok ? Number(bodyField(result.body, "recheck_s")) : NaN;
+  timer(d, "recheck", Number.isFinite(recheckS) && recheckS > 0 ? recheckS * 1000 : RECHECK_MS);
 }
 
 function parseFrame(data: string): ServerFrame | null {
@@ -677,13 +756,18 @@ function onPoll(d: Draft, result: HttpResult<PollAnswer>): void {
   if (!result.ok) {
     const code = bodyCode(result.body);
     if (result.status === 401) {
-      // Old or bad ticket: a new one from Django, then keep polling (mode stays as it is).
+      // Old or bad ticket: a new one from Django, then keep polling (mode stays as it is). As on 4401: at once the
+      // first time, then back off on repeated 401s with no good poll between, so a ticket z_live keeps refusing
+      // (signer key / salt mismatch, clock skew) can't spin ticket → poll → 401.
       if (s.pollHealthy) {
         s.pollHealthy = false;
         unhealthy(d);
       }
       s.pollTicket = null;
-      beginTicket(d);
+      s.reason = code ?? "ticket";
+      const first = s.attempt === 0;
+      waitThenTicket(d, first ? 0 : backoff(d));
+      if (first) s.attempt = 1;
       return;
     }
     if (result.status === 403) {
@@ -698,25 +782,25 @@ function onPoll(d: Draft, result: HttpResult<PollAnswer>): void {
       timer(d, "poll_next", retryAfterMs(result.body) ?? Math.max(POLL_GAP_MS, backoff(d)));
       return;
     }
-    // Network or server error: the ticket may be past its 120 s, so take a new one after the backoff.
-    if (s.pollHealthy) {
-      s.pollHealthy = false;
-      unhealthy(d);
-    }
-    s.reason = result.status === 0 ? "network" : `poll_${result.status}`;
-    s.pollTicket = null;
-    waitThenTicket(d, backoff(d));
+    pollFailed(d, result.status === 0 ? "network" : `poll_${result.status}`);
     return;
   }
 
-  const body = result.body;
+  const body: unknown = result.body;
+  if (!isRecord(body)) {
+    // A 200 that is not a poll answer (no JSON: an SPA fallback serving index.html; JSON `null`): a failed poll.
+    pollFailed(d, "poll_bad_answer");
+    return;
+  }
   setClock(d, body.server_time);
-  if (body.next_ticket) s.pollTicket = body.next_ticket;
-  if (body.resync) {
+  const nextTicket = nonEmpty(body.next_ticket);
+  if (nextTicket !== null) s.pollTicket = nextTicket;
+  const resync = body.resync === true;
+  const events = !resync && Array.isArray(body.events) ? body.events.filter(isRecord) : [];
+  if (resync) {
     storeCursor(d, body.cursor ?? null, true);
-    note(d, { kind: "reload", reason: body.reason || "resync" });
+    note(d, { kind: "reload", reason: nonEmpty(body.reason) ?? "resync" });
   } else {
-    const events = Array.isArray(body.events) ? body.events : [];
     const first = !s.pollHealthy;
     for (const ev of events) {
       deliver(d, toEvent(ev), null, first);
@@ -728,11 +812,24 @@ function onPoll(d: Draft, result: HttpResult<PollAnswer>): void {
   if (!s.pollHealthy) {
     s.pollHealthy = true;
     healthy(d);
-    note(d, { kind: "synced", replayed: body.resync ? 0 : body.events?.length ?? 0, transport: "poll" });
+    note(d, { kind: "synced", replayed: events.length, transport: "poll" });
   }
   const gap = POLL_GAP_MS - (d.ctx.now - s.lastPollAt);
   if (gap > 0) timer(d, "poll_next", gap);
   else issuePoll(d);
+}
+
+/** Network or server error on a poll (or a 200 nobody can read): the ticket may be past its 120 s, so take a new one
+ * after the backoff. */
+function pollFailed(d: Draft, reason: string): void {
+  const s = d.s;
+  if (s.pollHealthy) {
+    s.pollHealthy = false;
+    unhealthy(d);
+  }
+  s.reason = reason;
+  s.pollTicket = null;
+  waitThenTicket(d, backoff(d));
 }
 
 function onTimer(d: Draft, name: TimerName): void {
@@ -760,13 +857,23 @@ function onTimer(d: Draft, name: TimerName): void {
       }
       return;
     case "ws_retry":
-      if (s.mode !== "poll") return;
-      s.mode = "ws";
-      s.wsProbe = true;
-      if (s.phase === "polling") {
-        dropPoll(d);
-        unhealthy(d);
-        beginTicket(d);
+      if (s.mode === "poll") {
+        // The ladder's 10-minute retry: one socket try; one failure goes straight back to polling.
+        s.mode = "ws";
+        s.wsProbe = true;
+        if (s.phase === "polling") {
+          dropPoll(d);
+          unhealthy(d);
+          beginTicket(d);
+        }
+      } else if (s.pollByServer) {
+        // The server put us on long-poll: a fresh ticket, whose `transport` decides (no probe).
+        s.pollByServer = false;
+        if (s.phase === "polling") {
+          dropPoll(d);
+          unhealthy(d);
+          beginTicket(d);
+        }
       }
       return;
     case "grace":
@@ -812,6 +919,7 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
       s.downSince = null;
       s.ticketGen = 0;
       s.configGen = 0;
+      s.holdUntil = 0;
       break;
 
     case "ticket_result":
@@ -859,7 +967,8 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
         s.reason = null;
         beginTicket(d); // one try (§3.10 4409)
       } else if (s.phase === "waiting") {
-        beginTicket(d);
+        // Early ticket, except inside a rate-limit wait (ticket 429 `retry_after`, 4429's 30 s; §3.12, §3.13).
+        if (ctx.now >= s.holdUntil) beginTicket(d);
       } else if ((s.phase === "synced" || s.phase === "replaying") && !s.awaitingPong && ctx.now - s.lastFrameAt >= s.heartbeatMs + IDLE_EXTRA_MS) {
         // Hidden tabs run timers late, so the 45 s idle check may not have fired: probe the socket now (§3.10).
         sendPing(d);
@@ -868,7 +977,7 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
 
     case "wake":
       if (s.phase === "waiting") {
-        beginTicket(d);
+        if (ctx.now >= s.holdUntil) beginTicket(d);
       } else if (SOCKET_PHASES.includes(s.phase)) {
         // Reconnect at once and resume from the cursor (§3.10); not a failed open.
         dropSocket(d, 1000, "wake");
@@ -901,6 +1010,20 @@ export function step(state: LiveState, input: LiveInput, ctx: StepContext): Step
         s.reason = null;
         beginTicket(d);
       }
+      break;
+
+    case "fault":
+      // Nothing to recover in idle / terminal / replaced (they wait for the app or the tab on purpose).
+      if (s.phase === "idle" || TERMINAL.includes(s.phase) || s.phase === "replaced") break;
+      if (s.phase === "off") {
+        timer(d, "recheck", RECHECK_MS);
+        break;
+      }
+      dropSocket(d, 1000, "fault");
+      dropPoll(d);
+      unhealthy(d);
+      s.reason = "client_error";
+      waitThenTicket(d, backoff(d));
       break;
 
     default:

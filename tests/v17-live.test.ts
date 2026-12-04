@@ -855,3 +855,331 @@ test("sleep: a tick 30 s or more late while the tab is visible wakes the client;
   stop();
   assert.equal(env.cleared, true);
 });
+
+// ---------- review fixes (wave 2, portal-f1) ----------
+
+function effectOf<K extends LiveEffect["type"]>(effects: LiveEffect[], type: K): Extract<LiveEffect, { type: K }> | undefined {
+  return effects.find((e): e is Extract<LiveEffect, { type: K }> => e.type === type);
+}
+
+/** Start → ticket answer `result`; returns the step result. */
+function afterTicket(result: Extract<LiveInput, { type: "ticket_result" }>["result"], state = initialState(CLIENT), now = 0) {
+  const r0 = run(state, { type: "start", stored: null }, now);
+  const t = effectOf(r0.effects, "fetch_ticket");
+  assert.ok(t);
+  return run(r0.state, { type: "ticket_result", gen: t.gen, result }, now);
+}
+
+const GOOD_POLL = (over: Record<string, unknown> = {}) => ({
+  ok: true as const,
+  body: { events: [], cursor: "100", server_time: isoAt(0), next_ticket: "tk-next", ...over },
+});
+
+test("fix: a 200 ticket body that is not a ticket answer counts as a failed call (backoff, 3 → REST), never a crash", () => {
+  const bad: unknown[] = [
+    undefined, // nginx SPA fallback: 200 HTML, not JSON
+    null,
+    "<!doctype html>",
+    [],
+    { enabled: "yes" },
+    { enabled: true, transport: "ws", ws_url: "wss://x/live/ws", poll_url: "https://x/live/poll", subject: "o1" }, // no ticket
+    { enabled: true, transport: "ws", ticket: "tk", poll_url: "https://x/live/poll", subject: "o1" }, // no ws_url
+    { enabled: true, transport: "poll", ticket: "tk", ws_url: "wss://x/live/ws", subject: "o1" }, // no poll_url
+    { enabled: true, transport: "ws", ticket: "tk", ws_url: "wss://x/live/ws", poll_url: "https://x/live/poll" }, // no subject
+  ];
+  for (const body of bad) {
+    const r = afterTicket({ ok: true, body } as never);
+    assert.equal(r.state.phase, "waiting", JSON.stringify(body));
+    assert.equal(r.state.reason, "ticket_bad_answer");
+    assert.equal(r.state.ticketFailures, 1);
+    assert.equal(timerOf(r.effects, "retry"), 1_000, "backoff 1 s at rand 0.5");
+    assert.equal(effectOf(r.effects, "open_socket"), undefined);
+    assert.equal(effectOf(r.effects, "poll"), undefined);
+  }
+  // Three in a row → REST intervals at once (§2), retries go on.
+  let s = connect(initialState(CLIENT));
+  s = run(s, { type: "socket_message", gen: s.sockGen, data: JSON.stringify({ t: "synced", cursor: "100", replayed: 0 }) }).state;
+  assert.equal(s.stretch, true);
+  s = run(s, { type: "socket_close", gen: s.sockGen, code: 1006 }).state;
+  for (let i = 0; i < 3; i++) {
+    const r1 = run(s, { type: "timer", name: "retry" });
+    const t = effectOf(r1.effects, "fetch_ticket");
+    assert.ok(t);
+    const r2 = run(r1.state, { type: "ticket_result", gen: t.gen, result: { ok: true, body: null } as never });
+    assert.ok(timerOf(r2.effects, "retry") !== undefined);
+    s = r2.state;
+  }
+  assert.equal(s.stretch, false);
+  // A good answer still works after them; `enabled: false` with junk fields is still read as off.
+  const off = afterTicket({ ok: true, body: { enabled: false, reason: 7, recheck_s: "x" } } as never);
+  assert.equal(off.state.phase, "off");
+  assert.equal(off.state.reason, "live_off");
+  assert.equal(timerOf(off.effects, "recheck"), 15 * 60_000);
+});
+
+test("fix: a 200 long-poll answer that is not an object → failed poll (backoff, new ticket), never a wedge", () => {
+  for (const body of [undefined, null, "<html>", [1]]) {
+    let r = afterTicket(ON({ transport: "poll" }));
+    const p = effectOf(r.effects, "poll");
+    assert.ok(p);
+    r = run(r.state, { type: "poll_result", gen: p.gen, result: GOOD_POLL() }, 500);
+    assert.equal(statusOf(r.state).transport, "poll");
+    assert.equal(r.state.stretch, true);
+    const p2 = effectOf(run(r.state, { type: "timer", name: "poll_next" }, 1_000).effects, "poll");
+    assert.ok(p2);
+    const after = run(run(r.state, { type: "timer", name: "poll_next" }, 1_000).state, { type: "poll_result", gen: p2.gen, result: { ok: true, body } as never }, 1_200);
+    assert.equal(after.state.phase, "waiting", String(body));
+    assert.equal(after.state.reason, "poll_bad_answer");
+    assert.equal(after.state.pollTicket, null);
+    assert.equal(timerOf(after.effects, "retry"), 1_000);
+    assert.equal(timerOf(after.effects, "grace"), 20_000, "polls stay stretched only for the 20 s grace");
+  }
+  // Junk inside a good answer: non-object events are skipped, a non-string next_ticket is not taken.
+  let r = afterTicket(ON({ transport: "poll" }));
+  const p = effectOf(r.effects, "poll");
+  assert.ok(p);
+  r = run(r.state, { type: "poll_result", gen: p.gen, result: GOOD_POLL({ events: [null, 5, { id: "101", type: "x", at: isoAt(0), data: {} }], cursor: "101", next_ticket: 9 }) as never });
+  const evs = r.effects.filter((e) => e.type === "notify" && e.note.kind === "event");
+  assert.equal(evs.length, 1);
+  assert.equal(r.state.pollTicket, "tk");
+  assert.equal(r.state.cursor, "101");
+});
+
+test("fix: `GET /api/live/config/` answering 200 null or junk → recheck again, no throw", () => {
+  const off = afterTicket({ ok: true, body: { enabled: false, reason: "company_off", recheck_s: 60 } });
+  const r1 = run(off.state, { type: "timer", name: "recheck" });
+  const f = effectOf(r1.effects, "fetch_config");
+  assert.ok(f);
+  for (const body of [null, undefined, "x"]) {
+    const r2 = run(r1.state, { type: "config_result", gen: f.gen, result: { ok: true, body } as never });
+    assert.equal(r2.state.phase, "off");
+    assert.equal(timerOf(r2.effects, "recheck"), 15 * 60_000);
+  }
+});
+
+test("fix: `fault` input recovers every running phase with a backoff ticket; idle, terminal and replaced stay put", () => {
+  const s = connect(initialState(CLIENT));
+  const r = run(s, { type: "fault" });
+  assert.equal(r.state.phase, "waiting");
+  assert.equal(r.state.reason, "client_error");
+  assert.ok(effectOf(r.effects, "close_socket"));
+  assert.equal(timerOf(r.effects, "retry"), 1_000);
+  assert.equal(run(initialState(CLIENT), { type: "fault" }).effects.length, 0);
+  const off = afterTicket({ ok: true, body: { enabled: false, reason: "plan" } });
+  assert.equal(timerOf(run(off.state, { type: "fault" }).effects, "recheck"), 15 * 60_000);
+  const out = afterTicket({ ok: false, status: 401, body: { code: "session_revoked" } });
+  assert.equal(run(out.state, { type: "fault" }).effects.length, 0);
+});
+
+test("fix: client — a throw while running an effect (poll URL unusable) never leaves the machine with no timer", async () => {
+  const server = new FakeLiveServer({ transport: "poll" });
+  const deps = server.deps();
+  let throwsLeft = 1;
+  const client = new LiveClient(
+    {
+      ...deps,
+      poll(url, ticket, after, signal) {
+        if (throwsLeft > 0) {
+          throwsLeft -= 1;
+          throw new TypeError("Invalid URL");
+        }
+        return deps.poll(url, ticket, after, signal);
+      },
+    },
+    CLIENT,
+  );
+  const errors: unknown[] = [];
+  const realError = console.error;
+  console.error = (...args: unknown[]) => errors.push(args);
+  try {
+    client.start();
+    await settle(60);
+    assert.equal(client.status.phase, "waiting");
+    assert.equal(client.status.reason, "client_error");
+    assert.ok(server.clock.pending().length > 0, "a retry timer is pending");
+    assert.equal(errors.length, 1);
+    await advance(server, 1_500);
+    assert.equal(server.ticketCalls, 2);
+    assert.equal(client.status.phase, "polling");
+  } finally {
+    console.error = realError;
+  }
+});
+
+test("fix: client — ticket poll, one good poll answer, then a non-JSON 200 → back off, new ticket, polling again", async () => {
+  const t = setup({ transport: "poll" });
+  t.client.start();
+  await settle(60);
+  t.server.emit("chat.message.new", { n: 1 });
+  await settle(60);
+  assert.equal(t.client.status.transport, "poll");
+  assert.equal(t.client.status.stretchPolls, true);
+  t.server.pollQueue.push({ ok: true, body: undefined } as never);
+  await advance(t.server, 1_000);
+  assert.equal(t.client.status.phase, "waiting");
+  assert.ok(t.server.clock.pending().length > 0);
+  await advance(t.server, 1_500);
+  assert.equal(t.server.ticketCalls, 2);
+  assert.equal(t.client.status.phase, "polling");
+  await advance(t.server, 25_000, 1_000);
+  assert.equal(t.client.status.transport, "poll");
+});
+
+test("fix: long-poll 401 → new ticket at once the first time, then 2 s, 4 s backoff; a good poll resets it", () => {
+  let r = afterTicket(ON({ transport: "poll" }));
+  const waits: Array<number | undefined> = [];
+  let now = 0;
+  for (let i = 0; i < 3; i++) {
+    const p = effectOf(r.effects, "poll");
+    assert.ok(p, `poll ${i}`);
+    r = run(r.state, { type: "poll_result", gen: p.gen, result: { ok: false, status: 401, body: { code: "ticket" } } }, now);
+    const immediate = effectOf(r.effects, "fetch_ticket");
+    waits.push(immediate ? 0 : timerOf(r.effects, "retry"));
+    if (!immediate) {
+      now += timerOf(r.effects, "retry") ?? 0;
+      r = run(r.state, { type: "timer", name: "retry" }, now);
+    }
+    const t = effectOf(r.effects, "fetch_ticket");
+    assert.ok(t);
+    r = run(r.state, { type: "ticket_result", gen: t.gen, result: ON({ transport: "poll" }) }, now);
+  }
+  assert.deepEqual(waits, [0, 2_000, 4_000]);
+  // A good answer resets: the next 401 re-tickets at once again.
+  const p = effectOf(r.effects, "poll");
+  assert.ok(p);
+  r = run(r.state, { type: "poll_result", gen: p.gen, result: GOOD_POLL() }, now);
+  assert.equal(r.state.attempt, 0);
+  r = run(r.state, { type: "timer", name: "poll_next" }, now + 1_000);
+  const p2 = effectOf(r.effects, "poll");
+  assert.ok(p2);
+  r = run(r.state, { type: "poll_result", gen: p2.gen, result: { ok: false, status: 401 } }, now + 1_000);
+  assert.ok(effectOf(r.effects, "fetch_ticket"));
+});
+
+test("fix: sleep — a tab shown after throttled hidden ticks is not a wake; a real sleep while visible still is", () => {
+  const env = sleepEnv();
+  let wakes = 0;
+  const stop = watchSleep(env, () => wakes++);
+  env.tick(5_000);
+  env.hiddenNow = true;
+  env.tick(65_000); // throttled: once a minute
+  env.tick(125_000);
+  env.hiddenNow = false;
+  env.tick(165_000); // shown; the gap runs from the last hidden tick (40 s)
+  assert.equal(wakes, 0);
+  env.tick(170_000);
+  assert.equal(wakes, 0);
+  env.tick(170_000 + SLEEP_TICK_MS + SLEEP_GAP_MS); // slept while visible
+  assert.equal(wakes, 1);
+  stop();
+});
+
+test("fix: sleep — a watcher started in a hidden tab does not wake on the first visible tick", () => {
+  const env = sleepEnv();
+  env.hiddenNow = true;
+  let wakes = 0;
+  watchSleep(env, () => wakes++);
+  env.hiddenNow = false;
+  env.tick(60_000);
+  assert.equal(wakes, 0);
+});
+
+test("fix: ticket `transport: poll` → a fresh ticket every 10 min (no probe), the server's answer decides", () => {
+  let r = afterTicket(ON({ transport: "poll" }));
+  assert.equal(r.state.phase, "polling");
+  assert.equal(r.state.pollByServer, true);
+  assert.equal(timerOf(r.effects, "ws_retry"), 10 * 60_000);
+  // A re-ticket while polling (poll 401) does not push the 10-minute timer back.
+  const p = effectOf(r.effects, "poll");
+  assert.ok(p);
+  r = run(r.state, { type: "poll_result", gen: p.gen, result: { ok: false, status: 401 } });
+  const t = effectOf(r.effects, "fetch_ticket");
+  assert.ok(t);
+  r = run(r.state, { type: "ticket_result", gen: t.gen, result: ON({ transport: "poll" }) });
+  assert.equal(timerOf(r.effects, "ws_retry"), undefined);
+  // 10 minutes: drop the poll, fresh ticket, no wsProbe.
+  r = run(r.state, { type: "timer", name: "ws_retry" }, 600_000);
+  assert.ok(effectOf(r.effects, "abort_poll"));
+  const t2 = effectOf(r.effects, "fetch_ticket");
+  assert.ok(t2);
+  assert.equal(r.state.wsProbe, false);
+  assert.equal(r.state.mode, "ws");
+  // Still poll → polling again, timer re-armed.
+  const again = run(r.state, { type: "ticket_result", gen: t2.gen, result: ON({ transport: "poll" }) }, 600_000);
+  assert.equal(again.state.phase, "polling");
+  assert.equal(timerOf(again.effects, "ws_retry"), 10 * 60_000);
+  // Socket allowed now → open it, the timer is cleared.
+  const ws = run(r.state, { type: "ticket_result", gen: t2.gen, result: ON() }, 600_000);
+  assert.equal(ws.state.phase, "connecting");
+  assert.equal(ws.state.pollByServer, false);
+  assert.ok(ws.effects.some((e) => e.type === "clear_timer" && e.name === "ws_retry") || timerOf(ws.effects, "ws_retry") === undefined);
+  // The 3-failures ladder is unchanged: ws_retry there still makes a socket probe.
+  const ladder = run({ ...connect(initialState(CLIENT)), mode: "poll", phase: "polling", pollGen: 0 }, { type: "timer", name: "ws_retry" });
+  assert.equal(ladder.state.wsProbe, true);
+});
+
+test("fix: client — server-directed long-poll re-tickets after 10 min and follows the answer to the socket", async () => {
+  const t = setup({ transport: "poll" });
+  t.client.start();
+  await settle(60);
+  assert.equal(t.server.sockets.length, 0);
+  await advance(t.server, 9 * 60_000, 5_000);
+  const calls = t.server.ticketCalls;
+  t.server.transport = "ws";
+  await advance(t.server, 70_000, 1_000);
+  assert.ok(t.server.ticketCalls > calls);
+  assert.equal(t.server.sockets.length, 1);
+  assert.equal(t.client.status.phase, "synced");
+});
+
+test("fix: a `closing` code wins when the close itself arrives as 1005 / 1006", () => {
+  const closeAfter = (closingCode: number, reason: string, closeCode: number) => {
+    let s = connect(initialState(CLIENT));
+    s = run(s, { type: "socket_message", gen: s.sockGen, data: JSON.stringify({ t: "synced", cursor: "100", replayed: 0 }) }).state;
+    s = run(s, { type: "socket_message", gen: s.sockGen, data: JSON.stringify({ t: "closing", code: closingCode, reason }) }).state;
+    return run(s, { type: "socket_close", gen: s.sockGen, code: closeCode });
+  };
+  const replaced = closeAfter(4409, "replaced", 1006);
+  assert.equal(replaced.state.phase, "replaced");
+  assert.equal(timerOf(replaced.effects, "retry"), undefined, "no reconnect on a timer (X-11)");
+  assert.equal(closeAfter(4403, "live_off", 1006).state.phase, "off");
+  const revoked = closeAfter(4401, "signed_out", 1005);
+  assert.ok(effectOf(revoked.effects, "fetch_ticket"), "4401: new ticket at once");
+  // A real close code is not overridden; without a `closing` frame 1006 stays a plain drop.
+  assert.equal(closeAfter(4409, "replaced", 1012).state.phase, "waiting");
+  let s = connect(initialState(CLIENT));
+  s = run(s, { type: "socket_close", gen: s.sockGen, code: 1006 }).state;
+  assert.equal(s.phase, "waiting");
+});
+
+test("fix: `visible` / `wake` keep a rate-limit wait (ticket 429 retry_after, 4429); ordinary backoff still skips", () => {
+  const limited = afterTicket({ ok: false, status: 429, body: { retry_after: 30 } }, initialState(CLIENT), 1_000);
+  assert.equal(limited.state.phase, "waiting");
+  assert.equal(timerOf(limited.effects, "retry"), 30_000);
+  for (const input of [{ type: "visible" }, { type: "wake" }] as const) {
+    assert.equal(effectOf(run(limited.state, input, 20_000).effects, "fetch_ticket"), undefined, input.type);
+    assert.ok(effectOf(run(limited.state, input, 31_000).effects, "fetch_ticket"), `${input.type} after the wait`);
+  }
+  let s = connect(initialState(CLIENT));
+  const tooMany = run(s, { type: "socket_close", gen: s.sockGen, code: 4429 }, 0);
+  assert.equal(timerOf(tooMany.effects, "retry"), 30_000);
+  assert.equal(effectOf(run(tooMany.state, { type: "visible" }, 10_000).effects, "fetch_ticket"), undefined);
+  s = connect(initialState(CLIENT));
+  const drop = run(s, { type: "socket_close", gen: s.sockGen, code: 1006 }, 0);
+  assert.ok(effectOf(run(drop.state, { type: "visible" }, 100).effects, "fetch_ticket"));
+});
+
+test("fix: client — ticket 429 `retry_after: 30` then tab shown and network back → no ticket before 30 s", async () => {
+  const t = setup();
+  t.server.ticketQueue.push({ ok: false, status: 429, body: { retry_after: 30 } });
+  t.client.start();
+  await settle(60);
+  await advance(t.server, 5_000);
+  t.client.visible();
+  t.client.wake();
+  await settle(60);
+  assert.equal(t.server.ticketCalls, 1);
+  await advance(t.server, 25_500, 1_000);
+  assert.equal(t.server.ticketCalls, 2);
+  assert.equal(t.client.status.phase, "synced");
+});

@@ -6,7 +6,7 @@
  * Not wired into any screen yet: F2 (CHAT-02) subscribes the pollers to `on()` and reads `status`.
  */
 import { initialState, serverNowOf, statusOf, step } from "./machine.ts";
-import type { LiveEffect, LiveInput, LiveNote, LiveState, LiveStatus, TimerName } from "./machine.ts";
+import type { LiveEffect, LiveInput, LiveNote, LiveState, LiveStatus, StepResult, TimerName } from "./machine.ts";
 import type { ClientInfo, ConfigAnswer, HttpResult, PollAnswer, StoredCursor, TicketAnswer } from "./types.ts";
 
 /** The parts of a WebSocket the driver uses (browser `WebSocket` fits). */
@@ -132,7 +132,12 @@ export class LiveClient {
     return this.state.clock;
   }
 
-  /** Feed one input through the machine. Inputs raised while effects run are queued, so steps never interleave. */
+  /**
+   * Feed one input through the machine. Inputs raised while effects run are queued, so steps never interleave.
+   * A throw (in `step` or while running an effect) never escapes: it would become an unhandled rejection in the
+   * transport's `.then` and leave the machine with no timer. It feeds a `fault` input instead, which backs off and
+   * takes a new ticket.
+   */
   private dispatch(input: LiveInput): void {
     this.queue.push(input);
     if (this.running) return;
@@ -140,9 +145,25 @@ export class LiveClient {
     try {
       while (this.queue.length > 0) {
         const next = this.queue.shift() as LiveInput;
-        const { state, effects } = step(this.state, next, { now: this.deps.now(), rand: this.deps.random() });
-        this.state = state;
-        for (const fx of effects) this.run(fx);
+        let result: StepResult;
+        try {
+          result = step(this.state, next, { now: this.deps.now(), rand: this.deps.random() });
+        } catch (error) {
+          console.error("[live] step failed", next.type, error);
+          if (next.type !== "fault") this.queue.push({ type: "fault" });
+          continue;
+        }
+        this.state = result.state;
+        let failed = false;
+        for (const fx of result.effects) {
+          try {
+            this.run(fx);
+          } catch (error) {
+            console.error("[live] effect failed", fx.type, error);
+            failed = true;
+          }
+        }
+        if (failed && next.type !== "fault") this.queue.push({ type: "fault" });
         const status = statusOf(this.state);
         if (!sameStatus(status, this.lastStatus)) {
           this.lastStatus = status;
