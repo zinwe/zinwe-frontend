@@ -22,6 +22,7 @@ export function ChatBubble({ hidden = false }: { hidden?: boolean }): ReactEleme
   useEffect(() => {
     if (!slot) return;
     const el = slot;
+    // oxlint-disable-next-line react/immutability -- the dock slot is a plain DOM element, not hook state
     el.style.display = hidden ? "none" : "";
     return () => {
       el.style.display = "";

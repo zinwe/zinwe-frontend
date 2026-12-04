@@ -304,6 +304,23 @@ export function undoLabel(ms: number): string {
   return `Undo ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+/**
+ * A 409 from an undo (`undo_locked`, `undo_conflict`, `undo_not_yours`, `nothing_to_undo`): the words to show and the
+ * task as the server has it now. null for any other error.
+ */
+export function undoRefusal(err: unknown): { code: string; text: string; task: TeamTaskJson | null } | null {
+  const e = err as { status?: number; message?: string; body?: unknown } | null;
+  if (!e || e.status !== 409 || !e.body || typeof e.body !== "object") return null;
+  const b = e.body as { code?: unknown; detail?: unknown; task?: unknown };
+  if (typeof b.code !== "string" || !["undo_locked", "undo_conflict", "undo_not_yours", "nothing_to_undo"].includes(b.code)) return null;
+  const detail = typeof b.detail === "string" && b.detail ? b.detail : (e.message ?? "");
+  return {
+    code: b.code,
+    text: b.code === "undo_locked" ? "Too late to undo. Use Reopen." : detail || "That can't be undone.",
+    task: b.task && typeof b.task === "object" ? (b.task as TeamTaskJson) : null,
+  };
+}
+
 /** When a closed task ended: approved, cancelled, else its last change. */
 export const finishedAt = (t: Pick<TTask, "approvedAt" | "cancelledAt" | "updatedAt">): number => t.approvedAt ?? t.cancelledAt ?? t.updatedAt;
 

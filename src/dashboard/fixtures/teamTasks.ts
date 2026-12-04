@@ -10,6 +10,7 @@
  * "1 day late" read the same whenever you open it). The members play their part: a nudge makes them start or tick
  * their steps a few seconds later, a new task is seen shortly after it is sent.
  */
+import { ApiError } from "../../lib/api";
 import type {
   Member,
   TaskChatLineJson,
@@ -191,7 +192,20 @@ interface Db {
   prev: Record<number, TeamTaskJson["status"]>;
   nextId: number;
   nextLine: number;
+  /** v1.6 (TASK-03): the owner's undo still open per task, like the server's 5-minute window. */
+  undo?: Record<number, SampleUndo>;
 }
+
+const UNDO_MS = 5 * 60 * 1000;
+interface SampleUndo {
+  activityId: number;
+  action: string;
+  until: number;
+  before: { status: TeamTaskJson["status"]; reopen_note: string; states: string[] };
+  /** An approve that made a repeat copy: the copy goes again on undo. */
+  copyId?: number;
+}
+let activitySeq = 9000;
 
 function lineBy(who: K | "me"): TaskChatLineJson["by"] {
   return who === "me" ? { kind: "owner", member_id: null, name: SAMPLE_OWNER_NAME } : { kind: "member", member_id: ID(who), name: CAST[who].name };
@@ -300,6 +314,9 @@ function summarise(db: Db, t: TeamTaskJson): void {
   const mine = db.lines.filter((l) => l.task === t.id);
   const last = mine[mine.length - 1];
   const readAt = db.read[t.id] ?? 0;
+  const u = db.undo?.[t.id];
+  const left = u ? Math.floor((u.until - Date.now()) / 1000) : 0;
+  t.my_undo = u && left > 0 ? { activity_id: u.activityId, action: u.action, until: new Date(u.until).toISOString(), seconds_left: left } : null;
   t.chat = {
     count: mine.length,
     unread: mine.filter((l) => l.by.kind === "member" && Date.parse(l.at) > readAt).length,
@@ -333,6 +350,38 @@ function say(db: Db, t: TeamTaskJson, by: TaskChatLineJson["by"], body: string):
   return line;
 }
 const out = <T,>(v: T, ms = 140) => sample(v, undefined, ms);
+
+/** The sample backend's undo: the same rules as the server (own action, inside the window, nothing changed since). */
+function undoSample(db: Db, t: TeamTaskJson, undoOf: number | undefined): Promise<TeamTaskJson> {
+  const refuse = (code: string, detail: string): Promise<TeamTaskJson> => {
+    summarise(db, t);
+    return Promise.reject(new ApiError("conflict", 409, detail, {}, null, { code, detail, task: structuredClone(t) }));
+  };
+  const u = db.undo?.[t.id];
+  if (!u || (undoOf != null && undoOf !== u.activityId)) return refuse("nothing_to_undo", "There is nothing to undo.");
+  if (Date.now() >= u.until) return refuse("undo_locked", "Too late to undo. Use Reopen.");
+  const left = { approve: "approved", reopen: "progress", cancel: "cancelled" }[u.action];
+  if (left && t.status !== left) return refuse("undo_conflict", "It has already changed.");
+  if (u.copyId != null) {
+    const copy = db.tasks.find((x) => x.id === u.copyId);
+    if (copy && copy.activity.some((a) => a.action !== "created" && a.action !== "repeat_made")) return refuse("undo_conflict", "The next copy has already started.");
+    db.tasks = db.tasks.filter((x) => x.id !== u.copyId);
+  }
+  t.status = u.before.status;
+  t.reopen_note = u.before.reopen_note;
+  (t.people ?? []).forEach((p, i) => {
+    const state = u.before.states[i];
+    if (state) p.state = state as typeof p.state;
+  });
+  const row = t.activity.find((a) => a.id === u.activityId);
+  if (row) row.undone_at = nowIso();
+  log(t, "undone", "undone");
+  delete db.undo?.[t.id];
+  t.rev = (t.rev ?? 0) + 1;
+  summarise(db, t);
+  save(db);
+  return out(structuredClone(t));
+}
 
 // ---- the members play their part ----
 const timers: number[] = [];
@@ -521,6 +570,9 @@ export const teamTasksSample: TeamTasksSource = {
     const db = store.get();
     const t = find(db, id);
     const owner = lineBy("me");
+    const before = { status: t.status, reopen_note: t.reopen_note ?? "", states: (t.people ?? []).map((p) => p.state) };
+    const tasksBefore = db.tasks.length;
+    if (body.action === "undo") return undoSample(db, t, body.undo_of);
     switch (body.action) {
       case "approve": {
         t.status = "approved";
@@ -604,6 +656,14 @@ export const teamTasksSample: TeamTasksSource = {
       }
     }
     settle(t, body.action !== "reopen" && body.action !== "restore");
+    if (body.action === "approve" || body.action === "reopen" || body.action === "cancel") {
+      const row = t.activity[t.activity.length - 1];
+      row.id = ++activitySeq;
+      row.undo_until = new Date(Date.now() + UNDO_MS).toISOString();
+      (db.undo ??= {})[id] = { activityId: row.id, action: body.action, until: Date.now() + UNDO_MS, before, copyId: db.tasks.length > tasksBefore ? db.tasks[0].id : undefined };
+    }
+    t.rev = (t.rev ?? 0) + 1;
+    summarise(db, t);
     save(db);
     return out(structuredClone(t));
   },

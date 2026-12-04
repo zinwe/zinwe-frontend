@@ -64,6 +64,8 @@ interface Need {
 interface Last {
   text: string;
   undo?: () => void;
+  /** How long the toast stays (default 8 s; a task's "Approved · Undo" is 3 s). */
+  ms?: number;
 }
 
 function minutesSince(iso: string, now: number): number {
@@ -119,7 +121,7 @@ export function NeedsCard({
 
   useEffect(() => {
     if (!last) return;
-    const id = window.setTimeout(() => setLast(null), 8000);
+    const id = window.setTimeout(() => setLast(null), last.ms ?? 8000);
     return () => window.clearTimeout(id);
   }, [last]);
 
@@ -450,8 +452,12 @@ export function NeedsCard({
                 onClick={async () => {
                   setRowBusy(key, true);
                   try {
-                    await team.act.action(t.id, { action: "approve" });
-                    setLast({ text: `Approved. ${dir ? namesOf(dir, t.people) : who} see${t.people.length === 1 ? "s" : ""} it in the Zinwe app.` });
+                    const saved = await team.act.action(t.id, { action: "approve" });
+                    setLast(
+                      saved.myUndo
+                        ? { text: "Approved ·", ms: 3000, undo: () => void team.act.undo(saved).then((failed) => setLast({ text: failed ?? "Undone." })) }
+                        : { text: `Approved. ${dir ? namesOf(dir, t.people) : who} see${t.people.length === 1 ? "s" : ""} it in the Zinwe app.` },
+                    );
                   } catch (err) {
                     setLast({ text: `Couldn't save: ${errorMessage(err)}` });
                   } finally {

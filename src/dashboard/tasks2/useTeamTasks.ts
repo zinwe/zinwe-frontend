@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../auth/authContext";
 import {
   ApiError,
+  errorMessage,
   teamTasksApi,
   type Member,
   type TaskChatLineJson,
@@ -16,7 +17,7 @@ import { SAMPLES_ON } from "../fixtures";
 import { SAMPLE_OWNER_NAME, sampleMembers, TASKS_CHANGED, teamTasksSample, teamTasksSampleForced } from "../fixtures/teamTasks";
 import { useShell } from "../shell/shellContext";
 import { useResource } from "../useResource";
-import { buildDirectory, needsYou, toTask, type Directory, type TTask } from "./engine";
+import { buildDirectory, needsYou, toTask, undoRefusal, type Directory, type TTask } from "./engine";
 
 /** How often an open task view checks for updates (members' taps arrive through the API). */
 export const TEAM_TASKS_POLL_MS = 15_000;
@@ -77,6 +78,11 @@ export interface TeamTaskActions {
   patch(id: number, patch: TeamTaskPatch): Promise<TTask>;
   /** approve · reopen · nudge · reply · reassign · move_due · cancel · restore. */
   action(id: number, body: TeamTaskAction): Promise<TTask>;
+  /**
+   * v1.6 (TASK-03): undo your last approve / reopen / cancel inside its 5 minutes. Resolves null when it worked, else
+   * the words to show ("Too late to undo. Use Reopen."); a refused undo also refreshes the task from the answer.
+   */
+  undo(t: TTask): Promise<string | null>;
   /** Post the task's card in its group chat (or each person's chat with you). */
   copyToChat(t: TTask): Promise<void>;
   /** The task chat: load, send a line, mark read. */
@@ -172,6 +178,18 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
       create: async (input) => put(await sourceNow().create(input), true),
       patch: async (id, patch) => put(await sourceNow().patch(id, patch)),
       action: async (id, body) => put(await sourceNow().act(id, body)),
+      undo: async (t) => {
+        if (!t.myUndo) return "There is nothing to undo.";
+        try {
+          put(await sourceNow().act(t.id, { action: "undo", undo_of: t.myUndo.activityId }));
+          return null;
+        } catch (err) {
+          const refused = undoRefusal(err);
+          if (!refused) return errorMessage(err);
+          if (refused.task) put(refused.task);
+          return refused.text;
+        }
+      },
       copyToChat: async (t) => {
         await sourceNow().copyToChat(t.raw);
       },

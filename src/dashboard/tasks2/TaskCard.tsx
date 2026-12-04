@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type MouseEvent, type ReactElement } from
 import { errorMessage } from "../../lib/api";
 import { dueOf, happen, journey, namesOf, personIn, pillOf, when, type TTask } from "./engine";
 import { runDirect } from "./actions";
+import { UndoButton } from "./UndoButton";
 import { Av, Avs, IcChat, IcSend, type OpenOpts, type PanelCard, type Say } from "./parts";
 import type { TeamTasks } from "./useTeamTasks";
 
@@ -33,7 +34,8 @@ export function ChatCount({ t, onOpen, size = 14 }: { t: TTask; onOpen: (id: num
 export function PrimaryButton({ t, team, onOpen, say }: { t: TTask; team: TeamTasks; onOpen: (id: number, opts?: OpenOpts) => void; say?: Say }): ReactElement | null {
   const [busy, setBusy] = useState(false);
   const b = happen(t, team.dir, team.now).btns.find((x) => !x.off);
-  if (!b) return null;
+  const undo = <UndoButton t={t} team={team} say={say} />;
+  if (!b) return undo;
   const go = async (e: MouseEvent) => {
     e.stopPropagation();
     if (busy) return;
@@ -43,9 +45,12 @@ export function PrimaryButton({ t, team, onOpen, say }: { t: TTask; team: TeamTa
     if (!done) onOpen(t.id, { card: CARD_OF[b.act] ?? null });
   };
   return (
-    <button type="button" className={b.pri ? "tv-btn sm pri" : "tv-btn sm"} disabled={busy} onClick={(e) => void go(e)}>
-      {b.label}
-    </button>
+    <>
+      {undo}
+      <button type="button" className={b.pri ? "tv-btn sm pri" : "tv-btn sm"} disabled={busy} onClick={(e) => void go(e)}>
+        {b.label}
+      </button>
+    </>
   );
 }
 

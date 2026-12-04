@@ -145,6 +145,7 @@ function PersonWindow({ win, request, off, active, activated, badge, onToggle, o
   // Fresh replies while the window is open and shown; opening it again re-reads at once (that marks it read).
   useEffect(() => {
     if (!active) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- re-read once when the window becomes active (that marks it read)
     setThreadKey((k) => k + 1);
     const id = window.setInterval(() => setThreadKey((k) => k + 1), 20_000);
     return () => window.clearInterval(id);
