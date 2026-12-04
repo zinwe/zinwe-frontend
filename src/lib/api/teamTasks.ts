@@ -61,6 +61,18 @@ export interface TeamTaskActivityJson {
   member_name?: string;
   /** Sample backend spelling of member_name. */
   name?: string;
+  /** v1.6 (TASK-03): the activity's id (what `undo_of` names), and its undo window. Older backends leave them out. */
+  id?: number;
+  undo_until?: string | null;
+  undone_at?: string | null;
+}
+
+/** v1.6 (TASK-03): the caller's own undo still open on a task. `seconds_left` is the server's clock, never the browser's. */
+export interface TeamTaskUndo {
+  activity_id: number;
+  action: string;
+  until: string;
+  seconds_left: number;
 }
 
 export interface TeamTaskJson {
@@ -96,6 +108,10 @@ export interface TeamTaskJson {
   talk_count?: number;
   status_changed_at?: string;
   status_changed_by?: "owner" | "member";
+  /** v1.6: goes up on every change. */
+  rev?: number;
+  /** v1.6: the undo you can still use on this task, or null. Absent on a backend without TASK-03. */
+  my_undo?: TeamTaskUndo | null;
 }
 
 export interface TeamTaskStepInput {
@@ -139,7 +155,8 @@ export type TeamTaskAction =
   | { action: "reassign"; member_id: number; from_member_id?: number }
   | { action: "move_due"; due_at: string }
   | { action: "cancel" }
-  | { action: "restore" };
+  | { action: "restore" }
+  | { action: "undo"; undo_of?: number };
 
 /** A line of the one shared task chat. `by.member_id` null = the owner. */
 export interface TaskChatLineJson {

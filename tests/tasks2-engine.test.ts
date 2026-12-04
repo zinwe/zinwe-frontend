@@ -146,3 +146,78 @@ test("quick add: @name, date words, time and !", () => {
   assert.equal(g.due.d, 6);
   assert.equal(qaParse("Call them @Pr", dir, NOW).atFrag, "pr");
 });
+
+// ---- v1.6: D2 task order (TASK-01) and undo (TASK-03) ----
+
+import { byNewest, laneCompare, monoNow, undoLabel, undoLeftMs } from "../src/dashboard/tasks2/engine.ts";
+
+test("D2: non-Done lanes sort newest created first, ties by id desc", () => {
+  const a = toTask(task({ id: 1, created_at: at(-3, 9) }), dir, NOW);
+  const b = toTask(task({ id: 2, created_at: at(-1, 9) }), dir, NOW);
+  const c = toTask(task({ id: 3, created_at: at(-1, 9) }), dir, NOW);
+  assert.deepEqual([a, b, c].sort(byNewest).map((t) => t.id), [3, 2, 1]);
+  assert.deepEqual([a, b, c].sort(laneCompare("later")).map((t) => t.id), [3, 2, 1]);
+  // the due date no longer decides: the oldest task with the earliest due comes last
+  const early = toTask(task({ id: 4, created_at: at(-9, 9), due_at: at(0, 9) }), dir, NOW);
+  const late = toTask(task({ id: 5, created_at: at(-1, 9), due_at: at(9, 9) }), dir, NOW);
+  assert.deepEqual([early, late].sort(laneCompare("today")).map((t) => t.id), [5, 4]);
+});
+
+test("D2: the Done lane keeps latest finished first (ties by id desc)", () => {
+  const done = (id: number, h: number) =>
+    toTask(task({ id, status: "approved", updated_at: at(0, h), activity: [{ at: at(0, h), by: "owner", action: "approved", note: "" }] }), dir, NOW);
+  const rows = [done(1, 9), done(2, 12), done(3, 12), done(4, 10)];
+  assert.deepEqual(rows.sort(laneCompare("done")).map((t) => t.id), [3, 2, 4, 1]);
+});
+
+const withUndo = (secondsLeft: number | null) =>
+  toTask(task({ id: 7, status: "approved", my_undo: secondsLeft === null ? null : { activity_id: 9921, action: "approve", until: at(0, 15, 5), seconds_left: secondsLeft } }), dir, NOW);
+
+test("undoLeftMs: counts down from the server's seconds_left on the monotonic clock", () => {
+  const t = withUndo(299);
+  const start = monoNow();
+  const left = undoLeftMs(t, start);
+  assert.ok(left <= 299_000 && left > 298_000, `about 299 s left, got ${left}`);
+  assert.equal(undoLeftMs(t, start + 120_000) > 178_000, true);
+  assert.equal(undoLeftMs(t, start + 299_001 + 1000), 0, "past the window: 0");
+  assert.equal(undoLeftMs(t, start + 10 ** 9), 0);
+  assert.equal(t.myUndo?.activityId, 9921);
+});
+
+test("undoLeftMs: 0 when the backend has no my_undo, when it is null, or when seconds_left is 0", () => {
+  assert.equal(undoLeftMs(toTask(task({ id: 8, status: "approved" }), dir, NOW)), 0);
+  assert.equal(undoLeftMs(withUndo(null)), 0);
+  assert.equal(withUndo(0).myUndo, null);
+  assert.equal(withUndo(null).rev, 0);
+});
+
+test("undoLeftMs: a full 5:00 window reads 5:00, then 4:59 a second later", () => {
+  const t = withUndo(300);
+  const start = monoNow();
+  assert.equal(undoLabel(undoLeftMs(t, start)), "Undo 5:00");
+  assert.equal(undoLabel(undoLeftMs(t, start + 1000)), "Undo 4:59");
+});
+
+test("undoLabel: m:ss, rounded up, never negative", () => {
+  assert.equal(undoLabel(252_000), "Undo 4:12");
+  assert.equal(undoLabel(59_001), "Undo 1:00");
+  assert.equal(undoLabel(5_000), "Undo 0:05");
+  assert.equal(undoLabel(1), "Undo 0:01");
+  assert.equal(undoLabel(0), "Undo 0:00");
+  assert.equal(undoLabel(-500), "Undo 0:00");
+});
+
+test("an undone approval no longer counts as approved or reopened in the journey; the row reads in words", () => {
+  const raw = task({
+    id: 9,
+    status: "review",
+    activity: [
+      { at: at(0, 8), by: "owner", action: "created", note: "" },
+      { at: at(0, 12), by: "owner", action: "reopened", note: "again", undone_at: at(0, 12, 1) },
+      { at: at(0, 12, 1), by: "owner", action: "undone", note: "undone" },
+    ],
+  });
+  const t = toTask(raw, dir, NOW);
+  assert.equal(t.status, "review");
+  assert.equal(t.events.at(-1)?.text, "You undid your last change");
+});
