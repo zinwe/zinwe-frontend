@@ -5,12 +5,20 @@ import { useChatPrefs } from "../chat/prefs";
 import { useChatBubble } from "../features/chatBubble";
 import { MemberAvatar } from "../team/Avatar";
 import { useShell } from "../shell/shellContext";
-import { formatRelative, useNow } from "../time";
+import { useNow } from "../time";
+import { clockTime } from "../ui/time";
 import { ZIcon } from "../ui/ZIcon";
 import { INHERIT_TINT, avatarStyle, dotColor, initialsOf } from "../float/people";
 import { presenceOf } from "../features/memberStatus";
 import { recentChats, type RecentChat } from "./recentChats";
 import "../../styles/dash13/float.css";
+
+/** The board's time on a row: "2:48 PM" today, "Thu 5 Nov" before. */
+function whenOf(iso: string, now: number): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Date(now).toDateString() === d.toDateString() ? clockTime(d) : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
 
 /**
  * The Home "Chat" button (v1.6 HOME-02, board DashHome "Recent chats"): the unread count on the button (the same
@@ -103,7 +111,7 @@ export function ChatsMenu({ where = "head" }: { where?: "head" | "row" } = {}): 
                           <small>{r.preview ? (r.by ? `${r.by} ${r.preview}` : r.preview) : r.kind === "group" ? "Group" : "No messages yet"}</small>
                         </span>
                         <span className="zh-side">
-                          {r.lastAt ? <small>{formatRelative(r.lastAt, now, "")}</small> : null}
+                          {r.lastAt ? <small>{whenOf(r.lastAt, now)}</small> : null}
                           {r.unread > 0 ? <span className="zf-count">{r.unread}</span> : r.isUnread ? <span className="zf-count" aria-label="Marked unread">•</span> : null}
                         </span>
                       </button>
