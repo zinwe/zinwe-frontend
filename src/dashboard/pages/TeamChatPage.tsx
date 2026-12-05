@@ -26,7 +26,6 @@ import { approvalLine, askedLine } from "../chat/system";
 import { isOpenTeamTask, tasksOfGroup, tasksOfPerson } from "../chat/teamTasks";
 import type { ReplyTarget } from "../chat/reply";
 import { PlanLock } from "../components/PlanLock";
-import { Toast } from "../components/Toast";
 import { CHAT_POLL_MS } from "../features/chatEvents";
 import { useEntitlements } from "../features/entitlements";
 import { roleColour } from "../roleColour";
@@ -275,7 +274,11 @@ function ChatPageContent(): ReactElement {
   const filesOn = useFileSharing();
   const heldFiles = useHeld();
   const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "edit"; group: ChatGroup } | { kind: "delete"; group: ChatGroup } | { kind: "settings" } | { kind: "shared" } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // One toast for the page (tasks2 look: "Approved · Undo", 3 s), so two never stack at the bottom.
+  const { say: sayTask, node: taskToast } = useToast();
+  const setToast = (text: string | null) => {
+    if (text) sayTask(text);
+  };
   // A pin / mute / mark the server refused ("You can pin up to 3 chats."): the list is already back as it was.
   usePrefsError(setToast);
   // Send → the thread goes to the bottom (pin) and shows your line at once (outbox) until the next fetch has it.
@@ -435,9 +438,7 @@ function ChatPageContent(): ReactElement {
   const tasksOf = (p: ChatPerson) => allTasks.filter((t) => t.memberId === p.memberId);
   const openOf = (p: ChatPerson) => (team.tasks ? tasksOfPerson(team, p.memberId).filter(isOpenTeamTask).length : tasksOf(p).filter(isOpenTask).length);
 
-  // v1.6 (L26): task actions speak through the tasks2 toast ("Approved · Undo", 3 s); the rest stays on the page toast.
-  const { say: sayTask, node: taskToast } = useToast();
-  const say = (text: string) => setToast(text);
+  const say = (text: string) => sayTask(text);
   const flashItem = (key: string) => {
     setFlash(key);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -1223,7 +1224,7 @@ function ChatPageContent(): ReactElement {
             setPanel((p) => (p ? { ...p, taskId: id, create: null } : p));
             afterTaskChange();
           }}
-          say={say}
+          say={sayTask}
         />
       ) : null}
       {dialog?.kind === "new" || dialog?.kind === "edit" ? (
@@ -1269,7 +1270,6 @@ function ChatPageContent(): ReactElement {
         />
       ) : null}
       {taskToast}
-      <Toast message={toast} onDone={() => setToast(null)} tone="success" />
     </div>
   );
 }

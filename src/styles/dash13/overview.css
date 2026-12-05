@@ -644,6 +644,46 @@
   .zp-overview .zh-pop .zf-row {
     min-height: 56px;
   }
+
+  /* Board phone-home-chats: dimmed backdrop, a drag handle and a close X. */
+  .zp-overview .zh-scrim {
+    background: rgba(20, 18, 16, 0.4);
+    z-index: 79;
+  }
+
+  .zp-overview .zh-pop::before {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 2px;
+    background: #d4d4d4;
+    margin: 8px auto 0;
+  }
+
+  .zp-overview .zh-pop .zf-phead {
+    position: relative;
+    padding-right: 52px;
+  }
+
+  .zp-overview .zh-pop .zh-x {
+    display: grid;
+  }
+}
+
+.zp-overview .zh-x {
+  display: none;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--z-ink-2, #404040);
+  cursor: pointer;
 }
 
 /* ---- v1.6 HOME-01: the Help and support sheet (a Modal; classes are global, the dialog is outside .zp-overview) ---- */
@@ -851,6 +891,11 @@ html.zn-capturing dialog.zn-modal::backdrop {
 
   .zp-overview .zh-row .zh-sc {
     display: flex;
+  }
+
+  /* Chat off: Support alone takes the whole row. */
+  .zp-overview .zh-row:has(> :only-child) {
+    grid-template-columns: 1fr;
   }
 
   .zp-overview .zh-row .z-btn {

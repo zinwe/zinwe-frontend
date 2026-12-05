@@ -31,6 +31,18 @@ export function undoToast(team: TeamTasks, saved: TTask, word: "Approved" | "Reo
 }
 
 /**
+ * Approve or Reopen a task by id through the tasks2 engine, then speak the action's own word with Undo (L2, same on
+ * every screen). Used by the chat card, whether or not tasks2 already holds the task (the server call is by id).
+ */
+export async function settleTask(team: TeamTasks, id: number, kind: "approve" | "reopen", note: string, say: Say): Promise<void> {
+  if (kind === "approve") {
+    undoToast(team, await team.act.action(id, { action: "approve" }), "Approved", "Approved.", say);
+  } else {
+    undoToast(team, await team.act.action(id, { action: "reopen", note }), "Reopened", "Reopened.", say);
+  }
+}
+
+/**
  * The buttons that need no more input run here (Approve, Nudge, Restore); the rest (Reply, Reopen…, Reassign, Move
  * due date) need the panel's inline card: returns false so the caller opens it.
  */

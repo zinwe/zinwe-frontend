@@ -13,7 +13,7 @@ import { presenceOf } from "../features/memberStatus";
 import { recentChats, type RecentChat } from "./recentChats";
 import "../../styles/dash13/float.css";
 
-/** The board's time on a row: "2:48 PM" today, "Thu 5 Nov" before. */
+/** The board's time on a row: "2:48 PM" today, "Fri, 4 Dec" (en-GB, as the Chat list) before. */
 function whenOf(iso: string, now: number): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -85,6 +85,9 @@ export function ChatsMenu({ where = "head" }: { where?: "head" | "row" } = {}): 
           <section className="zfl-panel zh-pop" aria-label="Recent chats">
             <header className="zf-phead">
               <b>Recent chats</b>
+              <button type="button" className="zh-x" aria-label="Close" onClick={() => close(true)}>
+                <ZIcon name="close" size={16} stroke={2} />
+              </button>
               <small>{unreadChats > 0 ? `${unreadChats} ${unreadChats === 1 ? "chat" : "chats"} with new messages` : "The newest chats."}</small>
             </header>
             {rows.length === 0 ? (

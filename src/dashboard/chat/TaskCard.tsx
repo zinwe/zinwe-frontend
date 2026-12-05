@@ -4,7 +4,7 @@ import { errorMessage } from "../../lib/api";
 import { ClockMark, TaskMark } from "../tasks/icons";
 import { chatTrackOf, dueLabel, dueStyle, isClosed, isFinished, noteByOf, RED, statusStyle } from "../tasks/model";
 import { taskActions } from "../tasks/useTasks";
-import { undoToast } from "../tasks2/actions";
+import { settleTask } from "../tasks2/actions";
 import type { Say } from "../tasks2/parts";
 import { UndoButton } from "../tasks2/UndoButton";
 import type { TeamTasks } from "../tasks2/useTeamTasks";
@@ -36,8 +36,9 @@ export function TaskCard({
   /** v1.3.5 (F-17): open this task's thread (the lines said about it) beside the chat. */
   onThread?: () => void;
   /**
-   * v1.6 (L26): the tasks2 engine. With it, Approve and Reopen go through it so the toast says "Approved · Undo" and the
-   * card shows "Undo m:ss", the same as the Tasks page. Without it (or for a task it does not hold) the old path runs.
+   * v1.6 (L26): the tasks2 engine. With it (and `say`), Approve and Reopen go through it by task id so the toast says
+   * "Approved · Undo" and the card shows "Undo m:ss" once tasks2 holds the task, the same as the Tasks page. Without
+   * it, or for a member's own to-do (no server action), the old path runs.
    */
   team?: TeamTasks;
   say?: Say;
@@ -60,14 +61,11 @@ export function TaskCard({
       setBusy(false);
     }
   };
-  const approve = () =>
-    team && tt && say
-      ? run(async () => undoToast(team, await team.act.action(t.id, { action: "approve" }), "Approved", "Approved.", say))
-      : run(() => taskActions.approve(t));
-  const reopen = (note: string) =>
-    team && tt && say
-      ? run(async () => undoToast(team, await team.act.action(t.id, { action: "reopen", note }), "Reopened", "Reopened.", say))
-      : run(() => taskActions.reopen(t, note));
+  // Server tasks (positive id) go through the tasks2 engine whether or not it holds the task yet; a task from a
+  // member's own to-do (negative id) has no server action, so it keeps the old path.
+  const viaTeam = team && say && t.id > 0 && !t.own ? { team, say } : null;
+  const approve = () => (viaTeam ? run(() => settleTask(viaTeam.team, t.id, "approve", "", viaTeam.say)) : run(() => taskActions.approve(t)));
+  const reopen = (note: string) => (viaTeam ? run(() => settleTask(viaTeam.team, t.id, "reopen", note, viaTeam.say)) : run(() => taskActions.reopen(t, note)));
   const undo = team && tt ? <UndoButton t={tt} team={team} say={say} className="z-btn sm" note /> : null;
   return (
     <article aria-label={`Task: ${t.title}`} className={t.status === "cancelled" ? "cv-card off" : "cv-card"}>
