@@ -23,6 +23,8 @@ import { useEntitlements } from "../features/entitlements";
 import { alertsOnly, isHandled } from "../features/events";
 import { useEventCounts } from "../features/useEventCounts";
 import { consentOf, presenceOf } from "../features/memberStatus";
+import { ChatsMenu } from "../overview/ChatsMenu";
+import { openHelpSheet } from "../overview/helpSheetStore";
 import { NeedsCard } from "../overview/NeedsCard";
 import { needsBreakdown, needsCounts } from "../overview/needs";
 import { SetupCard } from "../overview/SetupCard";
@@ -252,10 +254,21 @@ export default function OverviewPage(): ReactElement {
             <button type="button" className="z-btn sm" onClick={refreshAll} disabled={refreshing}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
+            {chatOn ? <ChatsMenu /> : null}
+            <button type="button" className="z-btn sm zh-support zh-desk" onClick={openHelpSheet}>
+              <ZIcon name="help" size={15} stroke={2} />
+              Support
+            </button>
             {chatOn ? (
-              <Link className="z-btn sm zn-desk-only" to="/app/tasks#new=1">
-                New task
-              </Link>
+              <>
+                <Link className="z-btn sm zn-desk-only" to="/app/tasks#new=1">
+                  New task
+                </Link>
+                {/* v1.6 TASK-02: a phone Home has its own New task (the desktop one is hidden there). */}
+                <Link className="z-btn sm zh-newtask-phone" to="/app/tasks#new=1">
+                  New task
+                </Link>
+              </>
             ) : null}
             <Link className="z-btn sm dark zn-desk-only" to="/app/team#add=1">
               Add a person
@@ -263,6 +276,15 @@ export default function OverviewPage(): ReactElement {
           </>
         }
       />
+
+      {/* Phone: Chat and Support as a two-button row under the greeting (board DashPhoneHome); desktop keeps them in the header. */}
+      <div className="zh-row" role="group" aria-label="Shortcuts">
+        {chatOn ? <ChatsMenu where="row" /> : null}
+        <button type="button" className="z-btn zh-support" onClick={openHelpSheet}>
+          <ZIcon name="help" size={18} stroke={1.9} />
+          Support
+        </button>
+      </div>
 
       {firstRun ? (
         <GetProtected members={active} maxDevices={maxDevices} rulesChanged={(policy.data?.version ?? 1) > 1} />

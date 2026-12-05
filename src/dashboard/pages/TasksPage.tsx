@@ -8,7 +8,7 @@ import { useEntitlements } from "../features/entitlements";
 import { PageHead } from "../shell/PageHead";
 import { EmptyBlock, ErrorBlock, Sk, SkRows } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
-import { dueOf, happen, isClosed, journey, LANES, laneOf, namesOf, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
+import { dueOf, happen, isClosed, journey, LANES, laneCompare, laneOf, namesOf, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
 import { Avs, IcRepeat, IcSearch, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2/parts";
 import { ChatCount, PrimaryButton, TaskCard } from "../tasks2/TaskCard";
 import { QuickAdd } from "../tasks2/QuickAdd";
@@ -58,10 +58,6 @@ export default function TasksPage(): ReactElement {
   return <TasksContent />;
 }
 
-function byDue(a: TTask, b: TTask): number {
-  return (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER);
-}
-const finishedAt = (t: TTask) => t.approvedAt ?? t.cancelledAt ?? t.updatedAt;
 
 function TasksContent(): ReactElement {
   const phone = useIsPhone();
@@ -157,7 +153,7 @@ function TasksContent(): ReactElement {
   const lanes = LANES.map((L) => {
     const rows = shown
       .filter((t) => lane(t) === L.key)
-      .sort((a, b) => (b.id === flash ? 1 : 0) - (a.id === flash ? 1 : 0) || (L.key === "done" ? finishedAt(b) - finishedAt(a) : byDue(a, b)));
+      .sort((a, b) => (b.id === flash ? 1 : 0) - (a.id === flash ? 1 : 0) || laneCompare(L.key)(a, b));
     return { ...L, rows };
   });
   const filtersOn = who !== "all" || !!ql || !!quick || role !== "all" || phStatus !== "all";
@@ -202,10 +198,6 @@ function TasksContent(): ReactElement {
       <div className="zp-tasks2 tv tv-phone">
         <div className="tv-phead">
           <h1 className="ph-h1">Tasks</h1>
-          <button type="button" className="tv-padd2" onClick={() => newTask()}>
-            <ZIcon d="M12 5v14M5 12h14" size={16} stroke={2.4} />
-            New task
-          </button>
         </div>
         <div className="tq-ph-top">
           <label className="tq-ph-search">
@@ -275,6 +267,14 @@ function TasksContent(): ReactElement {
           ))
         )}
         {panel}
+        {/* v1.6 TASK-02: New task floats above the tab bar so it is always on screen. It steps aside while the
+            New task form or a task sheet is open (the form's Save / the task's own buttons are the action there). */}
+        {creating === null && openId == null ? (
+          <button type="button" className="tv-fab" onClick={() => newTask()}>
+            <ZIcon d="M12 5v14M5 12h14" size={18} stroke={2.4} />
+            New task
+          </button>
+        ) : null}
         {toast}
       </div>
     );
@@ -284,6 +284,7 @@ function TasksContent(): ReactElement {
   return (
     <div className="zp-tasks2 tv">
       <PageHead
+        className="tv-head-stick"
         title="Tasks"
         lede="Every task you sent. What needs you comes first. Updates come live from their Zinwe app."
         actions={

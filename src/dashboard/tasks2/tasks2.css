@@ -512,3 +512,15 @@
   :is(.zd,body) .tv-qa__menu{left:8px;width:calc(100% - 16px);max-width:none}
   :is(.zd,body) .tv-toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 }
+
+/* v1.6 TASK-02: New task stays on screen. Desktop: the page header sticks while the list scrolls (the side panel
+   opens beside it, so the button never leaves). Phone: the pill becomes a floating button above the tab bar. */
+:is(.zd,body) .zp-tasks2.tv:not(.tv-phone) > .tv-head-stick{position:sticky;top:0;z-index:30;background:#fff;padding:10px 0 12px;margin-top:-10px;border-bottom:1px solid transparent}
+:is(.zd,body) .tv-fab{display:none}
+:is(.zd,body) .tv-toast__dot{margin:0 -8px;font-style:normal;color:#A3A3A3}
+@media (max-width: 760px) {
+  :is(.zd,body) .tv-fab{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border:0;border-radius:999px;background:#F26A0A;color:#141210;font:inherit;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px rgba(242,106,10,.8)}
+  /* The list gets room under its last card (button height + 16 px). */
+  :is(.zd,body) .zp-tasks2.tv-phone{padding-bottom:calc(48px + 16px)}
+  :is(.zd,body) .tv-toast{z-index:700}
+}

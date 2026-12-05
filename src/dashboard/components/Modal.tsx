@@ -13,6 +13,8 @@ interface ModalProps {
   size?: "sm" | "md" | "lg";
   /** False for a required step: no ✕, and Esc / backdrop clicks don't close it. */
   dismissible?: boolean;
+  /** Extra class on the <dialog> (a page's own placement, e.g. the Home Support popover). */
+  className?: string;
 }
 
 /**
@@ -28,6 +30,7 @@ export function Modal({
   children,
   size = "md",
   dismissible = true,
+  className,
 }: ModalProps): ReactElement | null {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -45,7 +48,7 @@ export function Modal({
     <dialog
       ref={ref}
       // dash-modal* stay for the content rules older pages rely on (e.g. the feedback scale); zn-modal is the look.
-      className={`zn-modal zn-modal--${size} dash-modal dash-modal--${size}`}
+      className={`zn-modal zn-modal--${size} dash-modal dash-modal--${size}${className ? ` ${className}` : ""}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

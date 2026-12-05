@@ -20,7 +20,8 @@ import {
   whenLong,
   type TTask,
 } from "./engine";
-import { avStyle, chatHrefOf, prefillOf, runDirect } from "./actions";
+import { avStyle, chatHrefOf, prefillOf, runDirect, undoToast } from "./actions";
+import { UndoButton } from "./UndoButton";
 import { useToast } from "./toast";
 import {
   Av,
@@ -204,7 +205,7 @@ export function TaskPanel({
       if (!txt) return;
       void run(() => team.act.action(id, { action: "reply", note: txt }), () => setCard(null));
     } else if (card === "reopen") {
-      void run(() => team.act.action(id, { action: "reopen", note: txt || "Please take another look." }), () => setCard(null));
+      void run(async () => undoToast(team, await team.act.action(id, { action: "reopen", note: txt || "Please take another look." }), "Reopened", "", say), () => setCard(null));
     }
   };
   const patchSteps = (steps: Array<{ id?: number; title: string; owner_id: number | null }>) => team.act.patch(id, { steps });
@@ -485,7 +486,7 @@ export function TaskPanel({
                 <div className="tv-hap__in">
                   <span className="tv-lab">Cancel this task? It leaves their Zinwe app. You can restore it later.</span>
                   <div className="tv-hap__b">
-                    <button type="button" className="tv-btn pri" disabled={busy} onClick={() => void run(() => team.act.action(id, { action: "cancel" }), () => setCard(null))}>
+                    <button type="button" className="tv-btn pri" disabled={busy} onClick={() => void run(async () => undoToast(team, await team.act.action(id, { action: "cancel" }), "Cancelled", "", say), () => setCard(null))}>
                       Cancel task
                     </button>
                     <button type="button" className="tv-btn" onClick={() => setCard(null)}>
@@ -494,8 +495,9 @@ export function TaskPanel({
                   </div>
                 </div>
               ) : null}
-              {h.btns.length && !card ? (
+              {(h.btns.length || t.myUndo) && !card ? (
                 <div className="tv-hap__b">
+                  <UndoButton t={t} team={team} say={say} className="tv-btn" note />
                   {h.btns.map((b) => (
                     <button
                       key={b.label}

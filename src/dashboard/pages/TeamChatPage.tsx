@@ -15,7 +15,8 @@ import { GroupAvatar, ReportsAvatar } from "../chat/GroupAvatar";
 import { DeleteGroupDialog } from "../chat/DeleteGroupDialog";
 import { GroupDialog } from "../chat/GroupDialog";
 import { firstOf, nameList } from "../chat/groupModel";
-import { groupsAvailable, loadReports, readAllGroups, readGroup, removeGroupMessage } from "../chat/groupsSource";
+import { deleteGroupLine, markGroupRead } from "../chat/groupActions";
+import { groupsAvailable, loadReports, readAllGroups, readGroup } from "../chat/groupsSource";
 import { GroupThread } from "../chat/GroupThread";
 import { taskFromMessage } from "../chat/makeTask";
 import { clearMarked, forgetChat, MAX_PINS, setMarked, toggleMute, togglePin, useChatPrefs, usePrefsError, type ChatPrefs } from "../chat/prefs";
@@ -25,7 +26,6 @@ import { approvalLine, askedLine } from "../chat/system";
 import { isOpenTeamTask, tasksOfGroup, tasksOfPerson } from "../chat/teamTasks";
 import type { ReplyTarget } from "../chat/reply";
 import { PlanLock } from "../components/PlanLock";
-import { Toast } from "../components/Toast";
 import { CHAT_POLL_MS } from "../features/chatEvents";
 import { useEntitlements } from "../features/entitlements";
 import { roleColour } from "../roleColour";
@@ -37,7 +37,7 @@ import { isoDay, type TaskView } from "../tasks/types";
 import { TaskForm, type TaskFormValues } from "../tasks/TaskForm";
 import { todoView, useMemberTodos } from "../tasks/useMemberTodos";
 import { taskActions, useTasks } from "../tasks/useTasks";
-import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
+import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, useToast, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
 import { clockTime } from "../ui/time";
 import { useResource } from "../useResource";
@@ -274,7 +274,11 @@ function ChatPageContent(): ReactElement {
   const filesOn = useFileSharing();
   const heldFiles = useHeld();
   const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "edit"; group: ChatGroup } | { kind: "delete"; group: ChatGroup } | { kind: "settings" } | { kind: "shared" } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // One toast for the page (tasks2 look: "Approved · Undo", 3 s), so two never stack at the bottom.
+  const { say: sayTask, node: taskToast } = useToast();
+  const setToast = (text: string | null) => {
+    if (text) sayTask(text);
+  };
   // A pin / mute / mark the server refused ("You can pin up to 3 chats."): the list is already back as it was.
   usePrefsError(setToast);
   // Send → the thread goes to the bottom (pin) and shows your line at once (outbox) until the next fetch has it.
@@ -434,7 +438,7 @@ function ChatPageContent(): ReactElement {
   const tasksOf = (p: ChatPerson) => allTasks.filter((t) => t.memberId === p.memberId);
   const openOf = (p: ChatPerson) => (team.tasks ? tasksOfPerson(team, p.memberId).filter(isOpenTeamTask).length : tasksOf(p).filter(isOpenTask).length);
 
-  const say = (text: string) => setToast(text);
+  const say = (text: string) => sayTask(text);
   const flashItem = (key: string) => {
     setFlash(key);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -468,7 +472,7 @@ function ChatPageContent(): ReactElement {
   const openTask = (taskId: number, opts?: OpenOpts, tab: PanelTab = "chat") => setPanel({ taskId, tab: opts?.tab ?? tab, card: opts?.card ?? null });
   const cardOf = (taskId: number): ReactNode | null => {
     const t = team.byId(taskId);
-    return t ? <TaskCard task={t} team={team} thread onOpen={(id, opts) => openTask(id, opts)} say={say} /> : null;
+    return t ? <TaskCard task={t} team={team} thread onOpen={(id, opts) => openTask(id, opts)} say={sayTask} /> : null;
   };
 
   // ---- List actions ----
@@ -1074,7 +1078,7 @@ function ChatPageContent(): ReactElement {
                   people={everyone}
                 />
               ) : tab === "tasks" ? (
-                <ConvTasks label={convLabel} team={team} tasks={convTasks} onOpen={(id, opts) => openTask(id, opts, "overview")} say={say} />
+                <ConvTasks label={convLabel} team={team} tasks={convTasks} onOpen={(id, opts) => openTask(id, opts, "overview")} say={sayTask} />
               ) : selectedGroup ? (
                 <GroupThread
                   key={`g-${selectedGroup.id}`}
@@ -1093,24 +1097,19 @@ function ChatPageContent(): ReactElement {
                     window.setTimeout(() => document.getElementById("msg")?.focus(), 40);
                   }}
                   onDelete={async (m) => {
-                    try {
-                      await removeGroupMessage(selectedGroup.id, m.id);
-                      if (edit?.id === m.id) setEdit(null);
-                      say("Deleted for everyone.");
-                      setThreadKey((k) => k + 1);
-                      reloadGroups();
-                    } catch (e) {
-                      say(errorMessage(e));
+                    const failed = await deleteGroupLine(selectedGroup.id, m.id, reloadGroups);
+                    if (failed) {
+                      say(failed);
+                      return;
                     }
+                    if (edit?.id === m.id) setEdit(null);
+                    say("Deleted for everyone.");
+                    setThreadKey((k) => k + 1);
                   }}
                   onJump={flashItem}
                   onMakeTask={(m) => makeTaskFrom(m.body, m.by?.kind === "member" ? m.by.member_id : null)}
                   onGone={() => dropGroup(selectedGroup, `${selectedGroup.name} was deleted.`)}
-                  onRead={() => {
-                    void readGroup(selectedGroup.id)
-                      .then(reloadGroups)
-                      .catch(() => {});
-                  }}
+                  onRead={() => markGroupRead(selectedGroup.id, reloadGroups)}
                 />
               ) : selected ? (
                 <ChatThread
@@ -1135,6 +1134,8 @@ function ChatPageContent(): ReactElement {
                   onJump={flashItem}
                   onOpenThread={openThread}
                   renderTask={cardOf}
+                  team={team}
+                  say={sayTask}
                   onMakeTask={(m) => makeTaskFrom(m.body || m.title || "", null)}
                 />
               ) : null}
@@ -1223,7 +1224,7 @@ function ChatPageContent(): ReactElement {
             setPanel((p) => (p ? { ...p, taskId: id, create: null } : p));
             afterTaskChange();
           }}
-          say={say}
+          say={sayTask}
         />
       ) : null}
       {dialog?.kind === "new" || dialog?.kind === "edit" ? (
@@ -1268,7 +1269,7 @@ function ChatPageContent(): ReactElement {
           onSubmit={submitTask}
         />
       ) : null}
-      <Toast message={toast} onDone={() => setToast(null)} tone="success" />
+      {taskToast}
     </div>
   );
 }

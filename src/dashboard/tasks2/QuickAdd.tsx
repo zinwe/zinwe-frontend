@@ -16,7 +16,7 @@ const DUE_OPTS: ReadonlyArray<[string, string]> = [
 /**
  * Quick add (spec 3a): one line, "Add a task for your team…". The text is the single source of truth: "@" opens the
  * people + groups list (↑ ↓ Enter), date words (today, tomorrow, fri, 5pm, next week) set the due chip and are
- * highlighted, "!" sets High. A plain-words preview under it; Enter sends; the toast offers Undo for 5 seconds.
+ * highlighted, "!" sets High. A plain-words preview under it; Enter sends; the toast offers Undo for 3 seconds.
  * `fixed` pre-fills the person or group (Chat), so "Add a task for Karan…" needs no "@".
  */
 export function QuickAdd({

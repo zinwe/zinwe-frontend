@@ -9,6 +9,8 @@ import { clockTime } from "../ui/time";
 import { Sk } from "../ui/States";
 import { FileBubbleBody } from "./ChatFiles";
 import { TaskCard } from "./TaskCard";
+import type { Say } from "../tasks2/parts";
+import type { TeamTasks } from "../tasks2/useTeamTasks";
 import { firstLine, quoteOf, type ReplyTarget } from "./reply";
 import { decisionOf } from "./system";
 import { spanOf, useWorkLogs } from "./workday";
@@ -109,6 +111,8 @@ export function ChatThread({
   onOpenThread,
   renderTask,
   onMakeTask,
+  team,
+  say,
 }: {
   person: TaskPerson & { memberId: number };
   /** This person's tasks (fresh from the Tasks list). */
@@ -133,6 +137,9 @@ export function ChatThread({
   renderTask?: (taskId: number) => ReactNode | null;
   /** v1.4.1: "Make a task" from a line (desktop: on hover under it; phone: tap the line). */
   onMakeTask?: (m: Message) => void;
+  /** v1.6 (L26): the tasks2 engine and toast, for this page's own task card (Approve / Reopen with Undo). */
+  team?: TeamTasks;
+  say?: Say;
 }): ReactElement {
   const [thread, setThread] = useState<Message[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -353,6 +360,8 @@ export function ChatThread({
                       onEdit={() => onEditTask(t)}
                       onReply={(draft) => onReply({ key: it.key, head: "Replying about this task", text: `Task: ${t.title}`, subject: `About: ${t.title}`.slice(0, 120), placeholder: first, draft })}
                       onThread={() => onOpenThread(t)}
+                      team={team}
+                      say={say}
                     />
                   </div>
                   <span className="cv-meta">
