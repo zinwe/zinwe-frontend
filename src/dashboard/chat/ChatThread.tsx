@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { batchRuns, errorMessage, getMemberThread, normaliseFile, type Message } from "../../lib/api";
 import { copyText } from "../../lib/clipboard";
-import { Linkified } from "../components/Linkified";
+import { SmartBubble } from "./SmartBubble";
+import { useThreadWindow } from "./useThreadWindow";
 import { CHAT_READ_EVENT } from "../features/chatEvents";
 import { sepLabel, type TaskPerson } from "../tasks/model";
 import { isoDay, toView, type TaskView } from "../tasks/types";
@@ -189,6 +190,7 @@ export function ChatThread({
   const lastKey = items.length ? items[items.length - 1].key : "";
   const runs = batchRuns(items.map((it) => ({ key: it.key, from: it.kind === "msg" ? it.m.sender : "task", file: it.kind === "msg" ? normaliseFile(it.m.file) : null })));
   const itemKeys = items.map((it) => it.key).join(" ");
+  const win = useThreadWindow(items.length);
   // Break and End day decisions read their break (from–to, how long) from the work log of their day.
   const workLogs = useWorkLogs(person.memberId, lines);
 
@@ -303,11 +305,13 @@ export function ChatThread({
         {items.length === 0 ? (
           <p style={{ margin: "auto 0", textAlign: "center", color: "#404040" }}>No messages with {first} yet. Say hello below, or send something to tick off with + Task (on a phone, the Task icon in the message box).</p>
         ) : null}
+        {win.more}
         {items.map((it, i) => {
+          if (i < win.start) return null;
           const day = isoDay(it.at);
           // v1.5 round 2: photos and videos sent together show as one grid on the run's last line.
           const run = runs.get(it.key);
-          const prevDay = i > 0 ? isoDay(items[i - 1].at) : null;
+          const prevDay = i > win.start ? isoDay(items[i - 1].at) : null;
           const sep =
             day !== prevDay ? (
               <div style={{ display: "flex", justifyContent: "center", padding: "4px 0" }}>
@@ -487,7 +491,7 @@ export function ChatThread({
                     {file ? (
                       <FileBubbleBody file={file} mine={mine} sender={first} batch={run?.role === "lead" ? run.files : null} />
                     ) : (
-                      <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body ? <Linkified text={m.body} /> : m.title || "—"}</span>
+                      m.body ? <SmartBubble text={m.body} /> : <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.title || "—"}</span>
                     )}
                   </div>
                 </div>

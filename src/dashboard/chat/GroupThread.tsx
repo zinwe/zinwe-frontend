@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ApiError, batchRuns, CHAT_EDIT_MS, errorMessage, previewText, seenOf, type ChatGroup, type ChatMessage } from "../../lib/api";
 import { copyText } from "../../lib/clipboard";
-import { Linkified } from "../components/Linkified";
+import { SmartBubble } from "./SmartBubble";
+import { useThreadWindow } from "./useThreadWindow";
 import { roleColour } from "../roleColour";
 import { sepLabel, type TaskPerson } from "../tasks/model";
 import { isoDay } from "../tasks/types";
@@ -26,21 +27,6 @@ function ReplyIcon(): ReactElement {
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5" />
     </svg>
-  );
-}
-
-/** "@Karan" in a line, picked out in the accent ink (only names of people in the group, and "@" + the owner). */
-function withMentions(text: string, names: readonly string[]): ReactNode {
-  if (!text.includes("@")) return <Linkified text={text} />;
-  const parts = text.split(/(@[A-Za-z][\w-]*)/g);
-  return parts.map((part, i) =>
-    part.startsWith("@") && names.some((n) => n.toLowerCase() === part.slice(1).toLowerCase()) ? (
-      <b key={i} className="cv-mention">
-        {part}
-      </b>
-    ) : (
-      <Linkified key={i} text={part} />
-    ),
   );
 }
 
@@ -142,6 +128,7 @@ export function GroupThread({
   const keys = all.map((m) => `g${m.id}`).join(" ");
   const lastKey = all.length ? `g${all[all.length - 1].id}` : "";
   const runs = batchRuns(all.map((m) => ({ key: `g${m.id}`, from: m.by ? `${m.by.kind}:${m.by.member_id ?? ""}` : "", file: m.deleted || m.system ? null : (m.file ?? null) })));
+  const win = useThreadWindow(all.length);
   const peopleById = new Map(people.map((p) => [p.memberId, p]));
   const storedRoles = people.map((p) => p.member?.role ?? "");
   const inGroup = people.filter((p) => group.member_ids.includes(p.memberId));
@@ -251,13 +238,15 @@ export function GroupThread({
         {all.length === 0 ? (
           <p style={{ margin: "auto 0", textAlign: "center", color: "#404040" }}>No messages in {group.name} yet. Say hello below, or send a task everyone can follow with + Task.</p>
         ) : null}
+        {win.more}
         {all.map((m, i) => {
+          if (i < win.start) return null;
           const at = new Date(m.at);
           const key = `g${m.id}`;
           // v1.5 round 2: photos and videos sent together show as one grid on the run's last line.
           const run = runs.get(key);
           const day = isoDay(at);
-          const prev = i > 0 ? all[i - 1] : null;
+          const prev = i > win.start ? all[i - 1] : null;
           const sep =
             !prev || isoDay(new Date(prev.at)) !== day ? (
               <div style={{ display: "flex", justifyContent: "center", padding: "4px 0" }}>
@@ -440,9 +429,9 @@ export function GroupThread({
                       </button>
                     ) : null}
                     {file ? (
-                      <FileBubbleBody file={file} mine={mine} sender={who} batch={run?.role === "lead" ? run.files : null} renderCaption={(t) => withMentions(t, mentionNames)} />
+                      <FileBubbleBody file={file} mine={mine} sender={who} batch={run?.role === "lead" ? run.files : null} renderCaption={(t) => <SmartBubble text={t} mentionNames={mentionNames} cards={false} />} />
                     ) : (
-                      <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.deleted ? text : withMentions(text, mentionNames)}</span>
+                      <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.deleted ? text : <SmartBubble text={text} mentionNames={mentionNames} />}</span>
                     )}
                   </div>
                 </div>

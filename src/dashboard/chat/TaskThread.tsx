@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage, getMemberThread, sendMessage, type Message } from "../../lib/api";
-import { Linkified } from "../components/Linkified";
+import { SmartBubble } from "./SmartBubble";
 import { CHAT_POLL_MS } from "../features/chatEvents";
 import { dueLabel, dueStyle, sepLabel, statusStyle, type TaskPerson } from "../tasks/model";
 import { isoDay, TASK_STATUS, type TaskView } from "../tasks/types";
@@ -188,7 +188,7 @@ export function TaskThread({
                     {mine ? "You" : first} · {clockTime(at)}
                   </span>
                   <div className={mine ? "cv-bubble out" : "cv-bubble in"}>
-                    <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body ? <Linkified text={m.body} /> : m.title || "—"}</span>
+                    {m.body ? <SmartBubble text={m.body} /> : <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.title || "—"}</span>}
                   </div>
                 </div>
               </div>
