@@ -35,9 +35,17 @@ export const MAX_LINK_CARDS = 2;
 /** Above this many lines a thread shows only the newest ones until "Show earlier messages" (L31). */
 export const WINDOW_LINES = 200;
 
-const FENCE = /```[A-Za-z0-9_-]*[ \t]*\r?\n?([\s\S]*?)```/;
-const OTP = /\b(?:code|otp|pin|passcode|verification)\b[^\d\n]{0,24}?(\d{3}[ -]?\d{3}|\d{4,8})\b(?![\d-]?\d)/i;
-const STREET = /\b\d{1,5}[A-Za-z]?,?\s+[^\n]{0,40}?\b(?:street|st|road|rd|avenue|ave|lane|ln|boulevard|blvd|drive|dr|marg|nagar|colony|sector|plaza|highway|hwy|way|court|ct)\b/i;
+/** A fenced block. A language tag counts only when a line break follows it (```sh\n...); ```npm install``` is all code. */
+const FENCE = /```(?:[A-Za-z0-9_-]+[ \t]*\r?\n|[ \t]*\r?\n)?([\s\S]*?)```/g;
+/** At most this many fenced blocks become code cards; later ones stay as written. */
+export const MAX_FENCES = 3;
+/** Only words that say "sign-in code". Bare "code" / "pin" are zip, postal, promo and error codes too. */
+const OTP = /\b(?:otp|passcode|verification(?:\s+code)?|(?:sign[ -]?in|log[ -]?in|security|auth(?:entication)?|one[ -]time|access|confirmation)\s+(?:code|pin|password))\b[^\d\n]{0,24}?(\d{3}[ -]?\d{3}|\d{4,8})\b(?![\d-]?\d)/i;
+/** A house number, then a street NAME (1-3 words starting with a capital or digit), then a street word: "410 Congress Ave". */
+const STREET_WORDS = ["street", "st", "road", "rd", "avenue", "ave", "lane", "ln", "boulevard", "blvd", "drive", "dr", "marg", "nagar", "colony", "sector", "plaza", "highway", "hwy", "way", "court", "ct"];
+const cases = (w: string) => `${w}|${w[0].toUpperCase()}${w.slice(1)}|${w.toUpperCase()}`;
+const STREET = new RegExp(String.raw`\b\d{1,5}[A-Za-z]?,?[ \t]+(?:[A-Z0-9][A-Za-z0-9.'&-]*[ \t]+){1,3}?(?:${STREET_WORDS.map(cases).join("|")})\b`);
+const VENUE_PREFIX = /^(?:[A-Z][\w&.'-]*[ \t]+){0,3}[A-Z][\w&.'-]*,[ \t]*$/;
 const POSTAL = /\b\d{5,6}\b/;
 const MENTION_OR_TASK = /(@[A-Za-z][\w-]*)|(\btask\s*#(\d{1,8})\b)/gi;
 const MAPS = "https://www.google.com/maps/search/?api=1&query=";
@@ -48,18 +56,24 @@ export function groupOtp(digits: string): string {
   return digits;
 }
 
-/** The address in a line (a street with a house number, plus a postal code or 2+ commas), or null. */
+/**
+ * The address in a line: a street with a house number, plus a postal code or 2+ commas, or null. It starts at the
+ * house number (prose before it is dropped; a short capitalised venue name such as "BluePeak," is kept).
+ */
 export function findAddress(text: string): string | null {
   for (const line of text.split(/\r?\n/)) {
-    if (!STREET.test(line)) continue;
-    const commas = (line.match(/,/g) ?? []).length;
-    if (!POSTAL.test(line) && commas < 2) continue;
     let val = line.trim();
     const colon = val.indexOf(":");
     if (colon > 0 && colon < 40 && !/\d/.test(val.slice(0, colon)) && val.slice(0, colon).split(/\s+/).length <= 5) {
       val = val.slice(colon + 1).trim();
     }
-    val = val.replace(/[.\s]+$/, "");
+    const m = STREET.exec(val);
+    if (!m) continue;
+    const prefix = val.slice(0, m.index);
+    val = (VENUE_PREFIX.test(prefix) ? val : val.slice(m.index)).replace(/[.\s]+$/, "");
+    const from = val.slice(val.indexOf(m[0]));
+    const commas = (from.match(/,/g) ?? []).length;
+    if (!POSTAL.test(from) && commas < 2) continue;
     if (val.length < 8 || val.length > 200) continue;
     const parts = val.split(/,\s*/);
     return parts.length >= 3 ? `${parts.slice(0, -2).join(", ")}\n${parts.slice(-2).join(", ")}` : val;
@@ -88,17 +102,32 @@ function splitInline(text: string, mentionNames: readonly string[]): SmartToken[
   return out;
 }
 
-export function classify(input: string, opts: { mentionNames?: readonly string[] } = {}): Smart {
+export function classify(input: string, opts: { mentionNames?: readonly string[]; fences?: boolean } = {}): Smart {
   const mentionNames = opts.mentionNames ?? [];
   let text = input;
   const cards: SmartCard[] = [];
 
-  let codeCard: SmartCard | null = null;
-  const fence = FENCE.exec(text);
-  if (fence) {
-    const code = fence[1].replace(/\s+$/, "").replace(/^\r?\n/, "");
-    if (code.trim()) codeCard = { k: "code", code };
-    text = (text.slice(0, fence.index) + text.slice(fence.index + fence[0].length)).replace(/\n{3,}/g, "\n\n").trim();
+  // Fenced blocks (up to MAX_FENCES) become code cards. An empty block stays in the text; with fences:false
+  // (group file captions, which show no cards) the text is untouched.
+  const codeCards: SmartCard[] = [];
+  if (opts.fences !== false && text.includes("```")) {
+    let out = "";
+    let last = 0;
+    let taken = 0;
+    for (const f of text.matchAll(FENCE)) {
+      if (taken >= MAX_FENCES) break;
+      const code = f[1].replace(/\s+$/, "").replace(/^\r?\n/, "");
+      if (!code.trim()) continue;
+      const at = f.index ?? 0;
+      let before = text.slice(last, at);
+      const after = text.slice(at + f[0].length);
+      if (/[ \t]$/.test(before) && /^[ \t]/.test(after)) before = before.slice(0, -1);
+      out += before;
+      last = at + f[0].length;
+      codeCards.push({ k: "code", code });
+      taken++;
+    }
+    if (taken) text = (out + text.slice(last)).replace(/\n{3,}/g, "\n\n").trim();
   }
 
   const tokens: SmartToken[] = [];
@@ -110,6 +139,8 @@ export function classify(input: string, opts: { mentionNames?: readonly string[]
   const links: SmartCard[] = [];
   const chips: { at: number; card: SmartCard; key?: string }[] = [];
   const seen = new Set<string>();
+  const addr = findAddress(text);
+  let otp: { at: number; digits: string } | null = null;
   let pos = 0;
   for (const t of tokens) {
     const at = pos;
@@ -135,15 +166,17 @@ export function classify(input: string, opts: { mentionNames?: readonly string[]
             ? { k: "phone", label: "Phone number", val: t.text, raw: t.text, actLabel: "Call", actHref: t.href, big: false }
             : { k: "email", label: "Email address", val: t.text, raw: t.text, actLabel: "Email", actHref: t.href, big: false },
       });
+    } else if (t.kind === "text" && !otp) {
+      // Plain text only: never inside a link, and not a number the address already holds (a postal code).
+      const m = OTP.exec(t.text);
+      const digits = m ? m[1].replace(/\D/g, "") : "";
+      if (m && !(addr && addr.replace(/\D/g, " ").split(/\s+/).includes(digits))) otp = { at: at + m.index, digits };
     }
   }
 
-  const otp = OTP.exec(text);
   if (otp) {
-    const digits = otp[1].replace(/\D/g, "");
-    chips.push({ at: otp.index, card: { k: "otp", label: "Sign-in code", val: groupOtp(digits), raw: digits, actLabel: "", actHref: "", big: true } });
+    chips.push({ at: otp.at, card: { k: "otp", label: "Sign-in code", val: groupOtp(otp.digits), raw: otp.digits, actLabel: "", actHref: "", big: true } });
   }
-  const addr = findAddress(text);
   if (addr) {
     const at = Math.max(0, text.indexOf(addr.split("\n")[0]));
     const flat = addr.replace(/\n/g, ", ");
@@ -152,9 +185,26 @@ export function classify(input: string, opts: { mentionNames?: readonly string[]
 
   chips.sort((a, b) => a.at - b.at);
   const kept = chips.slice(0, MAX_CHIPS);
-  cards.push(...links, ...kept.map((c) => c.card));
-  if (codeCard) cards.push(codeCard);
+  cards.push(...links, ...kept.map((c) => c.card), ...codeCards);
   return { tokens, cards, chipped: kept.flatMap((c) => (c.key ? [c.key] : [])) };
+}
+
+/** What a bubble draws for a given set of previews (pure; SmartBubble renders it). */
+export interface BubbleView {
+  /** Cards to draw: a link card only when its preview is known. */
+  shown: SmartCard[];
+  /** Inline phones / emails whose chip is shown: drawn as plain text. */
+  chipped: Set<string>;
+  /** Link addresses that got a card: drawn as plain text (a link without a card keeps the inline link + Copy). */
+  carded: Set<string>;
+}
+export function bubbleView(smart: Smart, previews: ReadonlyMap<string, unknown>, cards: boolean): BubbleView {
+  const shown = cards ? smart.cards.filter((c) => c.k !== "link" || !!previews.get(c.url)) : [];
+  return {
+    shown,
+    chipped: new Set(cards ? smart.chipped : []),
+    carded: new Set(shown.flatMap((c) => (c.k === "link" ? [c.url] : []))),
+  };
 }
 
 /** True when the text has nothing smart in it (the bubble can stay as before). */
@@ -166,4 +216,9 @@ export function isPlain(s: Smart): boolean {
 export function windowStart(total: number, extra: number): number {
   const keep = WINDOW_LINES * (1 + Math.max(0, extra));
   return total > keep ? total - keep : 0;
+}
+
+/** The scrollTop that keeps the same line in place after earlier lines were added above it. */
+export function anchoredTop(prevTop: number, prevHeight: number, newHeight: number): number {
+  return Math.max(0, prevTop + (newHeight - prevHeight));
 }

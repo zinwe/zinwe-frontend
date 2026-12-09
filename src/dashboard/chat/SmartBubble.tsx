@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { copyText } from "../../lib/clipboard";
-import { cachedPreview, fetchLinkPreview, type LinkPreview } from "../../lib/api/chatPreview";
+import { cachedPreview, canFetchPreview, fetchLinkPreview, type LinkPreview } from "../../lib/api/chatPreview";
 import { Linkified } from "../components/Linkified";
-import { classify, type SmartCard } from "./classify";
+import { bubbleView, classify, type SmartCard } from "./classify";
 
 /**
  * CHAT-03: the one bubble body for every thread (person chat, group, task thread, admin chat). It keeps the line's
@@ -99,33 +99,58 @@ function Card({ c, previews }: { c: SmartCard; previews: Map<string, LinkPreview
   );
 }
 
-/** Previews for a bubble's link addresses: what is cached now, the rest as the server answers. */
-function usePreviews(urls: readonly string[]): Map<string, LinkPreview | null | undefined> {
-  const key = urls.join(" ");
-  const [, bump] = useState(0);
+/** True once the element has been on screen (or when the browser cannot tell): previews are asked for only then. */
+function useSeen(ref: RefObject<HTMLElement | null>, needed: boolean): boolean {
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
+    if (seen || !needed || !ref.current) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setSeen(true);
+        io.disconnect();
+      }
+    }, { rootMargin: "200px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [ref, seen, needed]);
+  return seen;
+}
+
+/**
+ * Previews for a bubble's link addresses: what is cached now, the rest as the server answers. Asked for only when
+ * the bubble has been in view. After each answer the effect looks again, so an entry the cache dropped is asked for
+ * once more (canFetchPreview stops a failing address from being asked in a loop).
+ */
+function usePreviews(urls: readonly string[], inView: boolean): Map<string, LinkPreview | null | undefined> {
+  const key = urls.join(" ");
+  const [tick, bump] = useState(0);
+  useEffect(() => {
+    if (!inView) return;
     let alive = true;
     for (const u of key ? key.split(" ") : []) {
-      if (cachedPreview(u) === undefined) void fetchLinkPreview(u).then(() => alive && bump((n) => n + 1));
+      if (cachedPreview(u) === undefined && canFetchPreview(u)) void fetchLinkPreview(u).then(() => alive && bump((n) => n + 1));
     }
     return () => {
       alive = false;
     };
-  }, [key]);
+  }, [key, inView, tick]);
   return new Map(urls.map((u) => [u, cachedPreview(u)]));
 }
 
 export function SmartBubble({ text, mentionNames, cards = true }: { text: string; mentionNames?: readonly string[]; cards?: boolean }): ReactElement {
-  const smart = useMemo(() => classify(text, { mentionNames }), [text, mentionNames]);
+  // The names as one string, so a new array with the same names does not run classify again.
+  const nameKey = (mentionNames ?? []).join("");
+  // Without cards (a group file's caption) the text is left as written, a fenced block included.
+  const smart = useMemo(() => classify(text, { mentionNames: nameKey ? nameKey.split("") : [], fences: cards }), [text, nameKey, cards]);
   const urls = useMemo(() => (cards ? smart.cards.flatMap((c) => (c.k === "link" ? [c.url] : [])) : []), [smart, cards]);
-  const previews = usePreviews(urls);
-  const shown = cards ? smart.cards.filter((c) => c.k !== "link" || previews.get(c.url)) : [];
-  const chipped = new Set(cards ? smart.chipped : []);
-  const carded = new Set(shown.flatMap((c) => (c.k === "link" ? [c.url] : [])));
+  const body = useRef<HTMLSpanElement>(null);
+  const inView = useSeen(body, urls.length > 0);
+  const previews = usePreviews(urls, inView);
+  const { shown, chipped, carded } = bubbleView(smart, previews, cards);
 
   return (
     <>
-      <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <span ref={body} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
         {smart.tokens.map((t, i) => {
           if (t.kind === "text") return <span key={i}>{t.text}</span>;
           if (t.kind === "mention") return <b key={i} className="cv-mention">{t.text}</b>;

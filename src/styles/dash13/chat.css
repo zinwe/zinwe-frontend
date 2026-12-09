@@ -2793,5 +2793,5 @@
   .z7-chip__b { flex: 1 1 70%; }
   .z7-chip__ic { align-self: flex-start; margin-top: 8px; }
   .z7-chip .z7-act { height: 44px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; flex: 1 1 auto; justify-content: center; }
-  .z7-code__h .z7-act { height: 36px; flex: none; }
+  .z7-code__h .z7-act { height: 44px; flex: none; }
 }

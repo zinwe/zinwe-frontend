@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Link } from "react-router-dom";
 import { errorMessage, getMemberThread, sendMessage, type Message } from "../../lib/api";
 import { SmartBubble } from "./SmartBubble";
+import { useThreadWindow } from "./useThreadWindow";
 import { CHAT_POLL_MS } from "../features/chatEvents";
 import { dueLabel, dueStyle, sepLabel, statusStyle, type TaskPerson } from "../tasks/model";
 import { isoDay, TASK_STATUS, type TaskView } from "../tasks/types";
@@ -82,6 +83,7 @@ export function TaskThread({
   for (const m of outbox) if (!merged.some((x) => x.id === m.id)) merged.push(m);
   const lines = threadLines(merged, t);
   const lastId = lines.length ? lines[lines.length - 1].id : 0;
+  const win = useThreadWindow(lines.length);
   const loaded = all !== undefined;
   useLayoutEffect(() => {
     const el = box.current;
@@ -171,10 +173,11 @@ export function TaskThread({
             Nothing said about this yet. Ask {first} below: your question stays with the {t.own ? "to-do" : "task"}, and they answer from it in their Zinwe app.
           </p>
         ) : (
-          lines.map((m, i) => {
+          <>{win.more}{lines.map((m, i) => {
+            if (i < win.start) return null;
             const at = new Date(m.created_at);
             const day = isoDay(at);
-            const prevDay = i > 0 ? isoDay(new Date(lines[i - 1].created_at)) : null;
+            const prevDay = i > win.start ? isoDay(new Date(lines[i - 1].created_at)) : null;
             const mine = m.sender === "owner";
             return (
               <div key={m.id} style={{ display: "contents" }}>
@@ -193,7 +196,7 @@ export function TaskThread({
                 </div>
               </div>
             );
-          })
+          })}</>
         )}
       </div>
 

@@ -29,6 +29,7 @@ import { formatRelative, useNow } from "../time";
 import { FileBubbleBody } from "../chat/ChatFiles";
 import { DashIcon } from "./DashIcon";
 import { SmartBubble } from "../chat/SmartBubble";
+import { useThreadWindow } from "../chat/useThreadWindow";
 import { TaggedComposer } from "./TaggedComposer";
 
 const MESSAGE_FIELDS: readonly MessageField[] = ["title", "body", "severity"];
@@ -107,6 +108,7 @@ export function MemberChatThread({
   const [error, setError] = useState<string | null>(null);
   const now = useNow(30_000);
   const lastReplyId = useRef<number | null>(null);
+  const win = useThreadWindow(thread?.length ?? 0);
 
   useEffect(() => {
     let alive = true;
@@ -148,7 +150,9 @@ export function MemberChatThread({
   const runs = batchRuns(ordered.map((m) => ({ key: String(m.id), from: m.sender, file: m.kind === "task" ? null : normaliseFile(m.file) })));
   return (
     <div className="team-chat" role="log" aria-label={`Conversation with ${member.name}`}>
-      {ordered.map((m) => {
+      {win.more}
+      {ordered.map((m, i) => {
+        if (i < win.start) return null;
         // v1.5: a line with a file shows its card + caption, not its body (the fallback text for old clients).
         const file = m.kind === "task" ? null : normaliseFile(m.file);
         const run = runs.get(String(m.id));

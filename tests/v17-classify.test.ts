@@ -51,7 +51,7 @@ test("address: street + number + postal code or commas; label and last full stop
   assert.equal(a.val, "BluePeak, 410 Congress Ave, Floor 6\nAustin, TX 78701");
   assert.equal(a.actLabel, "Open map");
   assert.ok(a.actHref.startsWith("https://www.google.com/maps/search/?api=1&query=BluePeak%2C%20410"));
-  assert.equal(findAddress("Meet at 12 Park Street 560001."), "Meet at 12 Park Street 560001");
+  assert.equal(findAddress("Meet at 12 Park Street 560001."), "12 Park Street 560001");
   assert.equal(findAddress("Take 2 cups of water"), null);
   assert.equal(findAddress("I live on Main Street"), null);
 });
