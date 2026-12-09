@@ -1,4 +1,5 @@
 import { authedRequest } from "./http";
+import { buildTaskCreateBody, isMissingRoute, type TaskSource } from "./taskCreateBody";
 
 /**
  * v1.4 team tasks (contract: zinwe-wt/_v14/api-v14.md §1, from BRIEF.md §1a). Owner side, token auth.
@@ -117,6 +118,13 @@ export interface TeamTaskCreate {
   in_order: boolean;
   repeat: TeamTaskRepeat;
   steps: TeamTaskStepInput[];
+  /** TASK-04: the due day as the user picked it (date + 24 h time, null time = any time). Wins over `due_at` when set. */
+  due?: { date: string; time: string | null } | null;
+  /** Make task from a chat line: what it was made from (the server checks the caller can see that line). */
+  source?: TaskSource;
+  /** Retry safety: the same id again makes no second task. */
+  client_id?: string;
+  created_via?: string;
 }
 
 export type TeamTaskPatch = Partial<{
@@ -175,9 +183,23 @@ export function listTeamTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
   return authedRequest<TeamTaskJson[]>("/api/devices/tasks/", { query: { status: "all" }, signal });
 }
 
-/** POST /api/devices/tasks/ — one task for one or more people (and its card in the group, when asked). */
-export function createTeamTask(input: TeamTaskCreate): Promise<TeamTaskJson> {
-  return authedRequest<TeamTaskJson>("/api/devices/tasks/", { method: "POST", body: input });
+/**
+ * POST /api/tasks/ (TASK-04, tasks §6.5): the one add-task call. A backend older than v1.7 has no such route (404), so
+ * the same task goes to the v1.4 call instead; its source and client id are dropped there.
+ */
+export async function createTeamTask(input: TeamTaskCreate): Promise<TeamTaskJson> {
+  try {
+    return await authedRequest<TeamTaskJson>("/api/tasks/", { method: "POST", body: buildTaskCreateBody(input) });
+  } catch (err) {
+    if (!isMissingRoute(err)) throw err;
+    return createTeamTaskLegacy(input);
+  }
+}
+
+/** POST /api/devices/tasks/ — the v1.4 call (one task for one or more people, and its card in the group). */
+export function createTeamTaskLegacy(input: TeamTaskCreate): Promise<TeamTaskJson> {
+  const { due: _due, source: _source, client_id: _clientId, created_via: _via, ...v14 } = input;
+  return authedRequest<TeamTaskJson>("/api/devices/tasks/", { method: "POST", body: v14 });
 }
 
 /** PATCH /api/devices/tasks/<id>/ — title, note, due, priority, repeat, in order, steps (add, rename, owner). */

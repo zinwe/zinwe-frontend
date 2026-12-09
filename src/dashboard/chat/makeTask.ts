@@ -29,3 +29,28 @@ export function taskFromMessage(text: string): { title: string; details: string 
   const cut = clean.length > TASK_TITLE_MAX || full.includes("\n");
   return { title, details: cut ? full.slice(0, TASK_DETAILS_MAX) : "" };
 }
+
+/** What the sheet shows under the title when a task is made from a line, and what is sent as `source` (tasks §6.5). */
+export interface MadeFrom {
+  kind: "chat_line" | "admin_line";
+  id: number;
+  head: string;
+  text: string;
+}
+
+const clock12 = (iso: string): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const h = d.getHours();
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/**
+ * The source of a Make task: a group line is `chat_line`, a line in the owner's chat with one person is `admin_line`.
+ * `by` null = the owner's own line. Head reads "From Emily’s message in Design · 11:02 AM" (board DashTasks, fromchat).
+ */
+export function madeFrom(input: { kind: MadeFrom["kind"]; id: number; by: string | null; where: string; at: string; text: string }): MadeFrom {
+  const who = input.by ? `${input.by}’s message` : "your message";
+  const t = clock12(input.at);
+  return { kind: input.kind, id: input.id, head: `From ${who} in ${input.where}${t ? ` · ${t}` : ""}`, text: input.text.replace(/\s+/g, " ").trim().slice(0, 240) };
+}

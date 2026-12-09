@@ -22,6 +22,7 @@ import type { SecondPc } from "../fixtures/pcs";
 import { TheirTodos } from "../tasks/TheirTodos";
 import { TipBody } from "../ui/Tooltip";
 import type { Tip } from "../ui/useTip";
+import { AppAccess } from "./AppAccess";
 import { MemberAvatar } from "./Avatar";
 import { dayMonthYear, firstName } from "./format";
 import { PicturePicker } from "./PicturePicker";
@@ -638,6 +639,7 @@ export function PersonCard(props: PersonCardProps): ReactElement {
       <MemberUsage memberId={member.id} name={member.name} week={week} failed={weekFailed} today={today} tip={tip} />
       <MemberData memberId={member.id} connected={!invited} bytes={week?.dataBytes} tip={tip} />
       {chatOn ? <TheirTodos todos={props.todos} failed={props.todosFailed} first={first} memberId={member.id} collapsible /> : null}
+      <AppAccess member={member} now={props.now} onUpdated={props.onUpdated} />
 
       {panel === "rotate" ? (
         <div role="group" aria-label={`Get a new Member ID for ${first}`} className="zt-confirm zt-confirm--amber">

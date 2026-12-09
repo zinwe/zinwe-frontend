@@ -1,8 +1,7 @@
 import { useCallback, useEffect } from "react";
-import { createTask, listTasks, sendMessage, taskAction, updateTask, type Task } from "../../lib/api";
+import { listTasks, sendMessage, taskAction, updateTask, type Task } from "../../lib/api";
 import { useResource, type Resource } from "../useResource";
 import type { TaskPerson } from "./model";
-import type { TaskFormValues } from "./TaskForm";
 import { addDays, dueAtOf, tasksChanged, TASKS_CHANGED_EVENT, todayIso, toView, type TaskView } from "./types";
 
 /** How often open task views check for their updates (a member's taps arrive through the API). */
@@ -65,24 +64,6 @@ export const taskActions = {
   /** Same time, tomorrow (or any time tomorrow). */
   moveDue(t: TaskView): Promise<TaskView> {
     return done(updateTask(t.id, { due_at: dueAtOf(addDays(todayIso(), 1), t.time) }));
-  },
-  /** Save the task form: a new task for that person, or the edited one (ticked steps stay ticked). */
-  submit(v: TaskFormValues, editing: TaskView | null): Promise<TaskView> {
-    const fields = {
-      title: v.title,
-      note: v.details,
-      due_at: dueAtOf(v.due, v.time),
-      priority: v.high ? ("high" as const) : ("normal" as const),
-    };
-    if (editing) {
-      const steps = v.steps.map((label) => {
-        const same = editing.steps.find((s) => s.label === label);
-        return same ? { id: same.id, title: label } : label;
-      });
-      return done(updateTask(editing.id, { ...fields, steps }));
-    }
-    if (v.person.memberId == null) return Promise.reject(new Error("Pick a person on your team."));
-    return done(createTask(v.person.memberId, { ...fields, steps: v.steps }));
   },
 };
 

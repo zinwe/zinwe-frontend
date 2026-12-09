@@ -8,7 +8,7 @@ import { useEntitlements } from "../features/entitlements";
 import { PageHead } from "../shell/PageHead";
 import { EmptyBlock, ErrorBlock, Sk, SkRows } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
-import { dueOf, happen, isClosed, journey, LANES, laneOf, namesOf, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
+import { dueOf, happen, isClosed, journey, LANES, laneOf, namesOf, parseTaskHash, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
 import { Avs, IcRepeat, IcSearch, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2/parts";
 import { ChatCount, PrimaryButton, TaskCard } from "../tasks2/TaskCard";
 import { QuickAdd } from "../tasks2/QuickAdd";
@@ -118,13 +118,13 @@ function TasksContent(): ReactElement {
   const [handled, setHandled] = useState<string | null>(null);
   if (ready && handled !== legacy) {
     setHandled(legacy);
-    const h = new URLSearchParams(hash.slice(1));
-    const m = h.get("m");
+    const h = parseTaskHash(hash);
+    const m = h.m;
     const person = m ? dir.list.find((p) => p.first.toLowerCase() === m.toLowerCase() || String(p.memberId) === m) : undefined;
     if (person) setWho(person.key);
-    const id = Number.parseInt(h.get("task") ?? search.get("task") ?? "", 10);
+    const id = h.task ?? Number.parseInt(search.get("task") ?? "", 10);
     if (id > 0) navigate(`${pathname}?open=${id}`, { replace: true });
-    else if (h.get("new") === "1") {
+    else if (h.create) {
       navigate(pathname, { replace: true });
       setCreating(person?.memberId != null ? { memberIds: [person.memberId] } : {});
     }

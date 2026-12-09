@@ -203,6 +203,21 @@ export function dueIso(d: number, time: string, now: number): string {
   return day.toISOString();
 }
 
+/** The Tasks page's older deep links in the hash: `#new=1&m=<first name or member id>` and `#task=<id>`. */
+export function parseTaskHash(hash: string): { create: boolean; m: string | null; task: number | null } {
+  const h = new URLSearchParams(hash.replace(/^#/, ""));
+  const id = Number.parseInt(h.get("task") ?? "", 10);
+  return { create: h.get("new") === "1", m: h.get("m") || null, task: id > 0 ? id : null };
+}
+
+/** The same pick as the API's `due`: "YYYY-MM-DD" and "HH:MM" (null = any time that day). */
+export function dueDay(d: number, time: string, now: number): { date: string; time: string | null } {
+  const day = new Date(dayAt(d, now));
+  const p = (n: number) => String(n).padStart(2, "0");
+  const min = time && time !== "Any time" ? minutesOf(time) : null;
+  return { date: `${day.getFullYear()}-${p(day.getMonth() + 1)}-${p(day.getDate())}`, time: min == null ? null : `${p(Math.floor(min / 60))}:${p(min % 60)}` };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The task, as the screens read it
 // ---------------------------------------------------------------------------------------------------------------

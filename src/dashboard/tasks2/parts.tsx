@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import type { TaskSource } from "../../lib/api/taskCreateBody";
 import { avStyle } from "./actions";
 import { personIn, type Directory } from "./engine";
 
@@ -8,6 +9,8 @@ export type PanelCard = "reply" | "reopen" | "reassign" | "due" | "cancel";
 export interface OpenOpts {
   tab?: PanelTab;
   card?: PanelCard | null;
+  /** Open straight into the edit form (the old thread's Edit button). */
+  edit?: boolean;
 }
 /** Toast: a short line, optionally with Undo. */
 export type Say = (text: string, undo?: () => void) => void;
@@ -30,6 +33,8 @@ export interface TaskPrefill {
   mode?: "all" | "any";
   inOrder?: boolean;
   steps?: Array<{ title: string; ownerId: number | null }>;
+  /** Make task from a chat line (TASK-04): what the task was made from. `head` / `text` fill the sheet's source card. */
+  source?: TaskSource & { head?: string; text?: string };
 }
 
 export function Av({ dir, k, className = "tv-av", children }: { dir: Directory; k: string | null; className?: string; children?: ReactNode }): ReactElement {

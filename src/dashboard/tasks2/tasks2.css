@@ -512,3 +512,11 @@
   :is(.zd,body) .tv-qa__menu{left:8px;width:calc(100% - 16px);max-width:none}
   :is(.zd,body) .tv-toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 }
+
+/* TASK-04: the sheet's "made from a message" card (v1.7 board DashTasks, start "Make a task from a message") */
+:is(.zd,body) .tv-src{display:flex;align-items:flex-start;gap:10px;padding:12px 12px 12px 14px;border:1px solid #F8D9BF;border-radius:14px;background:#FFF8F2}
+:is(.zd,body) .tv-src__ic{flex:none;width:32px;height:32px;border-radius:10px;background:#FDEBDD;color:#B34A06;display:flex;align-items:center;justify-content:center}
+:is(.zd,body) .tv-src__t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13.5px;color:#141210}
+:is(.zd,body) .tv-src__t b{color:#8A3A04;font-weight:600;font-size:13px}
+:is(.zd,body) .tv-src__t span{overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+:is(.zd,body) .tv-src .tv-ic{flex:none}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { errorMessage, type TeamTaskRepeat } from "../../lib/api";
-import { clock, dayAt, dayDiff, dayWords, dueIso, groupIn, keyOf, memberIdOf, namesOf, personIn, type Directory, type TTask } from "./engine";
+import { newClientId } from "../../lib/api/taskCreateBody";
+import { clock, dayAt, dayDiff, dayWords, dueDay, dueIso, groupIn, keyOf, memberIdOf, namesOf, personIn, type Directory, type TTask } from "./engine";
 import { avStyle } from "./actions";
-import { Av, IcCal, IcChev, IcClock, IcClose, IcGroup, IcPerson, IcPlus, IcTick, type Say, type TaskPrefill } from "./parts";
+import { Av, IcCal, IcChat, IcChev, IcClock, IcClose, IcGroup, IcPerson, IcPlus, IcTick, type Say, type TaskPrefill } from "./parts";
 import type { TeamTasks } from "./useTeamTasks";
 
 interface FStep {
@@ -25,6 +26,8 @@ interface F {
   high: boolean;
   details: string;
   post: boolean;
+  /** The chat line this task is made from; null once dismissed (then nothing is sent as `source`). */
+  source: TaskPrefill["source"] | null;
   /** Post the card in this group's chat without giving the task to the whole group (TaskPrefill.postIn). */
   postIn: number | null;
   pick: boolean;
@@ -57,6 +60,7 @@ function fromPrefill(p: TaskPrefill | undefined, dir: Directory): F {
     high: !!p?.high,
     details: p?.details ?? "",
     post: true,
+    source: p?.source ?? null,
     postIn: !g && p?.postIn != null ? p.postIn : null,
     pick: false,
     ownerPick: -1,
@@ -80,6 +84,7 @@ function fromTask(t: TTask, now: number): F {
     high: t.high,
     details: t.details,
     post: false,
+    source: null,
     postIn: null,
     pick: false,
     ownerPick: -1,
@@ -90,7 +95,7 @@ function fromTask(t: TTask, now: number): F {
 /**
  * The full task form = the task panel in create (or edit) mode (spec 3b): title, a "What's happening" preview, Who
  * (people + groups, Everyone / Any one of them), the When card (summary, Today · Tomorrow · Pick a date, time chips,
- * repeat chips), steps with owners and "Do the steps in order", priority, details, "Post it in the Design chat", and
+ * repeat chips), steps with owners and "Do the items in order", priority, details, "Post it in the Design chat", and
  * "Send to …". `bare` renders only the panel's insides (TaskPanel uses it); otherwise it brings its own scrim + panel.
  */
 export function TaskForm({
@@ -117,6 +122,8 @@ export function TaskForm({
   const [busy, setBusy] = useState(false);
   const set = (o: Partial<F>) => setF((x) => ({ ...x, ...o }));
   const titleRef = useRef<HTMLInputElement>(null);
+  // One id per opened sheet: a double tap or a retry after a lost answer makes one task (tasks §6.5).
+  const clientId = useRef(newClientId());
   useEffect(() => {
     if (!editing) titleRef.current?.focus();
   }, [editing]);
@@ -135,7 +142,7 @@ export function TaskForm({
   const previewWho = !keys.length
     ? "Pick who gets it."
     : `${keys.length === 1 ? `${personIn(dir, keys[0]).first} gets it` : `${namesOf(dir, keys.slice(0, 3))}${keys.length > 3 ? ` and ${keys.length - 3} more` : ""} get it`} in the Zinwe app${
-        team2 ? (f.mode === "any" ? ". The first to start takes it" : ". Each ticks their own steps, then you give the OK") : ". They mark it done, then you give the OK"
+        team2 ? (f.mode === "any" ? ". The first to start takes it" : ". Each ticks their own items, then you give the OK") : ". They mark it done, then you give the OK"
       }`;
   const draft = editing
     ? `Editing. ${namesOf(dir, keys)} see${keys.length === 1 ? "s" : ""} an “Edited” tag after you save.`
@@ -144,7 +151,7 @@ export function TaskForm({
   const whenLine = `Due ${f.d === 0 ? "today" : f.d === 1 ? "tomorrow" : dayWords(f.d, now).label}${f.time && f.time !== "Any time" ? `, ${f.time}` : ", any time"}${f.repeat ? ` · every ${f.repeat}` : ""}`;
   const preview =
     (keys.length ? `${keys.length}${keys.length === 1 ? " person" : " people"} · ` : "") +
-    `due ${dayRel(f.d)}${f.time !== "Any time" ? ` ${f.time}` : ""}${f.high ? " · High" : ""}${f.repeat ? ` · repeats every ${f.repeat}` : ""}${f.inOrder && f.steps.length > 1 ? " · steps in order" : ""}`;
+    `due ${dayRel(f.d)}${f.time !== "Any time" ? ` ${f.time}` : ""}${f.high ? " · High" : ""}${f.repeat ? ` · repeats every ${f.repeat}` : ""}${f.inOrder && f.steps.length > 1 ? " · items in order" : ""}`;
   const times = TIMES.includes(f.time) ? TIMES : [...TIMES, f.time];
   const picked = f.d > 1 || f.d < 0 || f.dayOpen;
 
@@ -173,7 +180,7 @@ export function TaskForm({
           mode: f.mode,
           steps,
         });
-        say?.(`${namesOf(dir, keys)} see${keys.length === 1 ? "s" : ""} an “Edited” tag. Ticked steps stay ticked.`);
+        say?.(`${namesOf(dir, keys)} see${keys.length === 1 ? "s" : ""} an “Edited” tag. Ticked items stay ticked.`);
         onSent?.(saved);
         return;
       }
@@ -182,6 +189,7 @@ export function TaskForm({
         title: f.title.trim(),
         note: f.details,
         due_at,
+        due: dueDay(f.d, f.time, now),
         priority: f.high ? "high" : "normal",
         member_ids: keys.map((k) => memberIdOf(k, dir)).filter((x): x is number => x != null),
         group_id: g?.id ?? null,
@@ -190,6 +198,8 @@ export function TaskForm({
         in_order: f.inOrder && f.steps.length > 1,
         repeat: f.repeat,
         steps,
+        ...(f.source ? { source: { kind: f.source.kind, id: f.source.id, url: f.source.url } } : {}),
+        client_id: clientId.current,
       });
       say?.(`Sent to ${namesOf(dir, keys)}.`);
       onSent?.(saved);
@@ -216,7 +226,21 @@ export function TaskForm({
           <label className="tv-sr" htmlFor="tv-ft">
             What needs doing
           </label>
-          <input ref={titleRef} id="tv-ft" className="tv-ftitle" placeholder="What needs doing?" maxLength={120} value={f.title} onChange={(e) => set({ title: e.target.value, err: "" })} />
+          <input ref={titleRef} id="tv-ft" className="tv-ftitle" placeholder="What needs doing?" maxLength={200} value={f.title} onChange={(e) => set({ title: e.target.value, err: "" })} />
+          {f.source?.head ? (
+            <section className="tv-src" aria-label="Made from a message">
+              <span className="tv-src__ic" aria-hidden="true">
+                <IcChat />
+              </span>
+              <span className="tv-src__t">
+                <b>{f.source.head}</b>
+                {f.source.text ? <span>{f.source.text}</span> : null}
+              </span>
+              <button type="button" className="tv-ic" aria-label="Remove the message link" onClick={() => set({ source: null })}>
+                <IcClose size={14} sw={2.4} />
+              </button>
+            </section>
+          ) : null}
           <section className="tv-hap" data-tone="neutral">
             <span className="tv-hap__k">What’s happening</span>
             <span className="tv-hap__t" style={{ fontSize: 14.5 }}>
@@ -316,7 +340,7 @@ export function TaskForm({
                 <button type="button" role="radio" aria-checked={f.mode !== "any"} onClick={() => set({ mode: "all" })}>
                   <i />
                   <span>
-                    Everyone <small>· each does their steps</small>
+                    Everyone <small>· each does their items</small>
                   </span>
                 </button>
                 <button type="button" role="radio" aria-checked={f.mode === "any"} onClick={() => set({ mode: "any" })}>
@@ -395,7 +419,7 @@ export function TaskForm({
 
           <div className="tv-fld">
             <span className="tv-lab">
-              Steps <span style={{ fontWeight: 400, color: "#6B6B6B" }}>(optional)</span>
+              Checklist <span style={{ fontWeight: 400, color: "#6B6B6B" }}>(optional)</span>
             </span>
             {f.steps.length ? (
               <div className="tv-fsteps" data-order={f.inOrder ? "true" : "false"}>
@@ -406,10 +430,10 @@ export function TaskForm({
                       <span className="n">{i + 1}</span>
                       <span className="tx">
                         <span>{s.text}</span>
-                        {f.inOrder && i > 0 ? <small>{`After step ${i}`}</small> : null}
+                        {f.inOrder && i > 0 ? <small>{`After item ${i}`}</small> : null}
                       </span>
                       <span className="tv-own">
-                        <button type="button" aria-label={`Who does step ${i + 1}: ${owner?.first ?? "Anyone"}`} aria-expanded={f.ownerPick === i} onClick={() => set({ ownerPick: f.ownerPick === i ? -1 : i })}>
+                        <button type="button" aria-label={`Who does item ${i + 1}: ${owner?.first ?? "Anyone"}`} aria-expanded={f.ownerPick === i} onClick={() => set({ ownerPick: f.ownerPick === i ? -1 : i })}>
                           {owner ? (
                             <span className="tv-av" style={avStyle(owner)}>
                               {owner.ini}
@@ -423,8 +447,8 @@ export function TaskForm({
                           <IcChev />
                         </button>
                         {f.ownerPick === i ? (
-                          <div className="tv-menu" role="listbox" aria-label="Who does this step">
-                            <span className="tv-menu__h">Who does this step</span>
+                          <div className="tv-menu" role="listbox" aria-label="Who does this item">
+                            <span className="tv-menu__h">Who does this item</span>
                             {ownerOpts(i).map((o) => (
                               <button
                                 key={o.k ?? "any"}
@@ -454,7 +478,7 @@ export function TaskForm({
                           </div>
                         ) : null}
                       </span>
-                      <button type="button" className="x" aria-label={`Remove step ${i + 1}`} onClick={() => set({ steps: f.steps.filter((_, j) => j !== i), ownerPick: -1 })}>
+                      <button type="button" className="x" aria-label={`Remove item ${i + 1}`} onClick={() => set({ steps: f.steps.filter((_, j) => j !== i), ownerPick: -1 })}>
                         <IcClose size={13} sw={2.4} />
                       </button>
                     </div>
@@ -467,8 +491,8 @@ export function TaskForm({
                 +
               </span>
               <input
-                aria-label="New step"
-                placeholder={f.steps.length ? "Add another step" : "Add a step, like “Send the draft”"}
+                aria-label="New checklist item"
+                placeholder={f.steps.length ? "Add another item" : "Add an item, like “Send the draft”"}
                 value={f.stepText}
                 maxLength={200}
                 onChange={(e) => set({ stepText: e.target.value })}
@@ -489,8 +513,8 @@ export function TaskForm({
               <button type="button" className="tv-sw" role="switch" aria-checked={f.inOrder} onClick={() => set({ inOrder: !f.inOrder })}>
                 <i />
                 <span>
-                  Do the steps in order
-                  <small>Each step waits for the one above, like a relay. Zinwe tells the next person when it’s their turn.</small>
+                  Do the items in order
+                  <small>Each item waits for the one above, like a relay. Zinwe tells the next person when it’s their turn.</small>
                 </span>
               </button>
             ) : null}

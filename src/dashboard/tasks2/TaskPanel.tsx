@@ -73,6 +73,7 @@ export function TaskPanel({
   create,
   tab: tab0 = "overview",
   card: card0 = null,
+  edit = false,
   onClose,
   onOpen,
   say: sayProp,
@@ -87,6 +88,8 @@ export function TaskPanel({
   tab?: PanelTab;
   /** Open an inline card in "What's happening" (e.g. Overview's Reply → "reply"). */
   card?: PanelCard | null;
+  /** Open in the edit form (needs `taskId`). */
+  edit?: boolean;
   onClose: () => void;
   /** The panel now shows another task (after Send / Duplicate): keep the URL in step. */
   onOpen?: (id: number) => void;
@@ -97,7 +100,7 @@ export function TaskPanel({
 }): ReactElement | null {
   const own = useToast();
   const say = sayProp ?? own.say;
-  const [mode, setMode] = useState<Mode>(create !== undefined && create !== null && taskId == null ? { kind: "create", prefill: create } : { kind: "view" });
+  const [mode, setMode] = useState<Mode>(create !== undefined && create !== null && taskId == null ? { kind: "create", prefill: create } : edit && taskId != null ? { kind: "edit" } : { kind: "view" });
   const [shown, setShown] = useState<number | null>(taskId);
   const [tab, setTab] = useState<PanelTab>(tab0);
   const [card, setCard] = useState<PanelCard | null>(card0);

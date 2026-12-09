@@ -1371,3 +1371,39 @@
     transition: none;
   }
 }
+
+/* BE-03 (F8): "Phone and web app" on a person's card (v1.7 board DashTeam, classes b7__*) */
+.zp-team .zt-app { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid #e5e5e5; }
+.zp-team .zt-app__h { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.zp-team .zt-app__sw { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; background: none; border: 0; padding: 0; color: #141210; min-height: 44px; }
+.zp-team .zt-app__sw:disabled { opacity: 0.6; cursor: default; }
+.zp-team .zt-app__knob { flex: none; width: 36px; height: 20px; border-radius: 999px; background: #d4d4d4; position: relative; transition: background 0.15s; }
+.zp-team .zt-app__knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.zp-team .zt-app__sw[aria-checked="true"] .zt-app__knob { background: #f26a0a; }
+.zp-team .zt-app__sw[aria-checked="true"] .zt-app__knob::after { left: 18px; }
+.zp-team .zt-app button:focus-visible { outline: 2px solid #f26a0a; outline-offset: 2px; border-radius: 6px; }
+.zp-team .zt-app__sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: #404040; cursor: pointer; text-align: left; }
+.zp-team .zt-app__sum svg { flex: none; color: #6b6b6b; transition: transform 0.15s; }
+.zp-team .zt-app__sum[aria-expanded="true"] svg { transform: rotate(180deg); }
+.zp-team .zt-app__m, .zp-team .zt-app__note, .zp-team .zt-app__err { margin: 0; font-size: 12.5px; color: #6b6b6b; }
+.zp-team .zt-app__note { color: #17663f; font-weight: 600; }
+.zp-team .zt-app__err { color: #c0331c; }
+.zp-team .zt-app__list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.zp-team .zt-app__row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border: 1px solid #e5e5e5; border-radius: 10px; background: #fff; }
+.zp-team .zt-app__ic { flex: none; width: 30px; height: 30px; border-radius: 8px; background: #f5f5f5; color: #404040; display: flex; align-items: center; justify-content: center; }
+.zp-team .zt-app__t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.zp-team .zt-app__t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zp-team .zt-app__t small { font-size: 12px; color: #6b6b6b; line-height: 1.35; }
+.zp-team .zt-app__btn { flex: none; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid #e5e5e5; background: #fff; color: #141210; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.zp-team .zt-app__btn:hover:not(:disabled) { background: #f5f5f5; }
+.zp-team .zt-app__btn:disabled { opacity: 0.6; cursor: default; }
+.zp-team .zt-app__btn.red { color: #c0331c; border-color: #f3c6bc; }
+.zp-team .zt-app__btn.solid { background: #c0331c; border-color: #c0331c; color: #fff; }
+.zp-team .zt-app__btn.solid:hover:not(:disabled) { background: #a82b17; }
+.zp-team .zt-app__all { align-self: flex-start; }
+.zp-team .zt-app__ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #fff7f5; border: 1px solid #f3c6bc; }
+.zp-team .zt-app__ask p { margin: 0; font-size: 12.5px; color: #141210; }
+.zp-team .zt-app__ask div { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (min-width: 761px) {
+  .zp-team .zt-app__btn, .zp-team .zt-app__sw, .zp-team .zt-app__sum { min-height: 32px; }
+}

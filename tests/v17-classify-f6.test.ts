@@ -76,3 +76,14 @@ test("anchoredTop keeps the line you read in place after lines are added above",
   assert.equal(anchoredTop(0, 1000, 1000), 0);
   assert.equal(anchoredTop(10, 1000, 900), 0);
 });
+
+test("L66: the tray's address rule: ordinal house number, up to 4 name words that may end in a comma", () => {
+  const a = findAddress("Office is at 4th Floor, Prestige Tower, MG Road, Bengaluru 560001");
+  assert.equal(a?.replace(/\n/g, ", "), "4th Floor, Prestige Tower, MG Road, Bengaluru 560001");
+  assert.ok(findAddress("Meet at 22nd Main Road 560001"), "ordinal 22nd");
+  assert.ok(findAddress("Come to 3rd Cross Rd 560001"), "ordinal 3rd");
+  assert.ok(findAddress("Deliver to 12B Green Park Extension Sector, Delhi 110016"), "4 name words");
+  assert.equal(findAddress("2 dr visits, 3 tests, 4 follow ups"), null);
+  assert.equal(findAddress("We need 5 ct of paper, glue, tape"), null);
+  assert.equal(findAddress("Pick 3rd party tools, then 4th Floor, Tower, Delhi"), null, "no street word, no address");
+});

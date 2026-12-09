@@ -41,10 +41,14 @@ const FENCE = /```(?:[A-Za-z0-9_-]+[ \t]*\r?\n|[ \t]*\r?\n)?([\s\S]*?)```/g;
 export const MAX_FENCES = 3;
 /** Only words that say "sign-in code". Bare "code" / "pin" are zip, postal, promo and error codes too. */
 const OTP = /\b(?:otp|passcode|verification(?:\s+code)?|(?:sign[ -]?in|log[ -]?in|security|auth(?:entication)?|one[ -]time|access|confirmation)\s+(?:code|pin|password))\b[^\d\n]{0,24}?(\d{3}[ -]?\d{3}|\d{4,8})\b(?![\d-]?\d)/i;
-/** A house number, then a street NAME (1-3 words starting with a capital or digit), then a street word: "410 Congress Ave". */
+/**
+ * A house number ("4th", "12B", "221"), then a street NAME of 1 to 4 words that each start with a capital or a digit
+ * (a word may end in a comma: "4th Floor, Prestige Tower, MG Road"), then a street word: "410 Congress Ave".
+ * The same rule as the Windows tray (SmartBubbles.cs Street, DECISIONS L66).
+ */
 const STREET_WORDS = ["street", "st", "road", "rd", "avenue", "ave", "lane", "ln", "boulevard", "blvd", "drive", "dr", "marg", "nagar", "colony", "sector", "plaza", "highway", "hwy", "way", "court", "ct"];
 const cases = (w: string) => `${w}|${w[0].toUpperCase()}${w.slice(1)}|${w.toUpperCase()}`;
-const STREET = new RegExp(String.raw`\b\d{1,5}[A-Za-z]?,?[ \t]+(?:[A-Z0-9][A-Za-z0-9.'&-]*[ \t]+){1,3}?(?:${STREET_WORDS.map(cases).join("|")})\b`);
+const STREET = new RegExp(String.raw`\b\d{1,5}(?:st|nd|rd|th|ST|ND|RD|TH|[A-Za-z])?,?[ \t]+(?:[A-Z0-9][A-Za-z0-9.'&-]*,?[ \t]+){1,4}?(?:${STREET_WORDS.map(cases).join("|")})\b`);
 const VENUE_PREFIX = /^(?:[A-Z][\w&.'-]*[ \t]+){0,3}[A-Z][\w&.'-]*,[ \t]*$/;
 const POSTAL = /\b\d{5,6}\b/;
 const MENTION_OR_TASK = /(@[A-Za-z][\w-]*)|(\btask\s*#(\d{1,8})\b)/gi;

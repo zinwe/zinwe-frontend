@@ -70,6 +70,22 @@ export interface Member {
   last_message?: MemberLastMessage | null;
   /** FR-44: library avatar or photo; null = initials. Older backends leave it out. */
   picture?: MemberPicture | null;
+  /** BE-03: may this person sign in on the phone app and member web? Older backends leave it out (the switch is hidden). */
+  app_access?: boolean;
+  /** BE-03: how many phones and browsers they are signed in on now. */
+  app_sessions?: number;
+}
+
+/** BE-03 (core §4.1, §4.3): one phone or browser a member is signed in on. The owner sees no IP and no place (L42). */
+export interface MemberSession {
+  id: string;
+  app: string;
+  /** "android" | "ios" | "web" | "chrome". */
+  platform: string;
+  device_name: string;
+  app_version: string;
+  signed_in_at: string;
+  last_used_at: string;
 }
 
 /** The newest line of a conversation: one short line of text, who wrote it, and when. */
@@ -426,6 +442,26 @@ export function getMemberTags(signal?: AbortSignal): Promise<Record<string, Memb
 }
 
 /** POST /api/devices/members/ — add a member; the response carries their id code. */
+/** PATCH /api/devices/members/<id>/ {app_access} — `false` signs them out of every phone and browser at once (core §4.4 path 4). */
+export function setMemberAppAccess(memberId: number, enabled: boolean): Promise<Member> {
+  return authedRequest<Member>(`/api/devices/members/${memberId}/`, { method: "PATCH", body: { app_access: enabled } });
+}
+
+/** GET /api/devices/members/<id>/sessions/ — the phones and browsers a member is signed in on, newest use first. */
+export function listMemberSessions(memberId: number, signal?: AbortSignal): Promise<MemberSession[]> {
+  return authedRequest<MemberSession[]>(`/api/devices/members/${memberId}/sessions/`, { signal });
+}
+
+/** DELETE /api/devices/members/<id>/sessions/<uuid>/ — sign one phone or browser out. */
+export async function signOutMemberSession(memberId: number, sessionId: string): Promise<void> {
+  await authedRequest<unknown>(`/api/devices/members/${memberId}/sessions/${sessionId}/`, { method: "DELETE" });
+}
+
+/** POST /api/devices/members/<id>/sessions/sign-out-all/ — "Sign out everywhere". */
+export function signOutMemberEverywhere(memberId: number): Promise<{ signed_out: number }> {
+  return authedRequest<{ signed_out: number }>(`/api/devices/members/${memberId}/sessions/sign-out-all/`, { method: "POST", body: {} });
+}
+
 export function createMember(payload: MemberPayload): Promise<Member> {
   return authedRequest<Member>("/api/devices/members/", { method: "POST", body: payload });
 }

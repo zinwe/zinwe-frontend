@@ -17,7 +17,8 @@ import { GroupDialog } from "../chat/GroupDialog";
 import { firstOf, nameList } from "../chat/groupModel";
 import { groupsAvailable, loadReports, readAllGroups, readGroup, removeGroupMessage } from "../chat/groupsSource";
 import { GroupThread } from "../chat/GroupThread";
-import { taskFromMessage } from "../chat/makeTask";
+import { firstName } from "../team/format";
+import { madeFrom, taskFromMessage, type MadeFrom } from "../chat/makeTask";
 import { clearMarked, forgetChat, MAX_PINS, setMarked, toggleMute, togglePin, useChatPrefs, usePrefsError, type ChatPrefs } from "../chat/prefs";
 import { ReportsPane } from "../chat/ReportsPane";
 import { TaskThread } from "../chat/TaskThread";
@@ -34,9 +35,8 @@ import { useShell } from "../shell/shellContext";
 import { Avatar } from "../tasks/Avatar";
 import { dueLabel, findPerson, isOpenTask, peopleOf, sepLabel, type TaskPerson } from "../tasks/model";
 import { isoDay, type TaskView } from "../tasks/types";
-import { TaskForm, type TaskFormValues } from "../tasks/TaskForm";
 import { todoView, useMemberTodos } from "../tasks/useMemberTodos";
-import { taskActions, useTasks } from "../tasks/useTasks";
+import { useTasks } from "../tasks/useTasks";
 import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
 import { clockTime } from "../ui/time";
@@ -264,13 +264,12 @@ function ChatPageContent(): ReactElement {
   const [edit, setEdit] = useState<{ id: number; text: string } | null>(null);
   const [openCards, setOpenCards] = useState<ReadonlySet<number>>(new Set());
   const [flash, setFlash] = useState<string | null>(null);
-  const [form, setForm] = useState<{ who: string; editing: TaskView | null; title?: string } | null>(null);
   // v1.3.5 (F-17): their own to-do whose thread is open beside the chat (id negated). #todo=<id>.
   const [threadOf, setThreadOf] = useState<number | null>(null);
   // v1.4: QuickAdd above the composer, the task panel, the group dialog, chat settings, a toast.
   const [quick, setQuick] = useState(false);
   const [quickText, setQuickText] = useState("");
-  const [panel, setPanel] = useState<{ taskId: number | null; tab: PanelTab; card?: PanelCard | null; create?: TaskPrefill | null } | null>(null);
+  const [panel, setPanel] = useState<{ taskId: number | null; tab: PanelTab; card?: PanelCard | null; create?: TaskPrefill | null; edit?: boolean } | null>(null);
   const filesOn = useFileSharing();
   const heldFiles = useHeld();
   const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "edit"; group: ChatGroup } | { kind: "delete"; group: ChatGroup } | { kind: "settings" } | { kind: "shared" } | null>(null);
@@ -465,7 +464,7 @@ function ChatPageContent(): ReactElement {
     window.setTimeout(() => document.getElementById("msg")?.focus(), 40);
   };
   // A card in a thread opens its panel on Chat (board DashChat); its button may ask for another tab or an inline card.
-  const openTask = (taskId: number, opts?: OpenOpts, tab: PanelTab = "chat") => setPanel({ taskId, tab: opts?.tab ?? tab, card: opts?.card ?? null });
+  const openTask = (taskId: number, opts?: OpenOpts, tab: PanelTab = "chat") => setPanel({ taskId, tab: opts?.tab ?? tab, card: opts?.card ?? null, edit: !!opts?.edit });
   const cardOf = (taskId: number): ReactNode | null => {
     const t = team.byId(taskId);
     return t ? <TaskCard task={t} team={team} thread onOpen={(id, opts) => openTask(id, opts)} say={say} /> : null;
@@ -518,18 +517,19 @@ function ChatPageContent(): ReactElement {
     team.reload();
   };
   // "Make a task" from a line: the task form, filled in from it (on Send its card shows in this chat).
-  const makeTaskFrom = (text: string, memberId: number | null) => {
+  const makeTaskFrom = (text: string, memberId: number | null, line: { id: number; by: string | null; at: string }) => {
     const { title, details } = taskFromMessage(text);
+    const from = (kind: MadeFrom["kind"], where: string): MadeFrom => madeFrom({ kind, id: line.id, by: line.by, where, at: line.at, text });
     setMenu(null);
     if (selectedGroup) {
       // A member's line: for them, the card posted here. Your own line: for the group.
       const create =
         memberId != null
-          ? { title, details, memberIds: [memberId], postIn: selectedGroup.id }
-          : { title, details, groupId: selectedGroup.id, memberIds: [...selectedGroup.member_ids] };
+          ? { title, details, memberIds: [memberId], postIn: selectedGroup.id, source: from("chat_line", selectedGroup.name) }
+          : { title, details, groupId: selectedGroup.id, memberIds: [...selectedGroup.member_ids], source: from("chat_line", selectedGroup.name) };
       setPanel({ taskId: null, tab: "overview", create });
     } else if (selected) {
-      setPanel({ taskId: null, tab: "overview", create: { title, details, memberIds: [selected.memberId] } });
+      setPanel({ taskId: null, tab: "overview", create: { title, details, memberIds: [selected.memberId], source: from("admin_line", "Chat") } });
     }
   };
 
@@ -566,13 +566,6 @@ function ChatPageContent(): ReactElement {
     ...(!phone && groupsAvailable() ? [{ label: "Chat settings", icon: MORE_ITEMS.settings, go: () => (setMenu(null), setDialog({ kind: "settings" })) }] : []),
   ];
 
-  const submitTask = async (v: TaskFormValues, editing: TaskView | null) => {
-    await taskActions.submit(v, editing);
-    setForm(null);
-    setThreadKey((k) => k + 1);
-    team.reload();
-    reloadMembers();
-  };
   const startTask = (title?: string) => {
     const fixed = selectedGroup ? { groupId: selectedGroup.id, memberIds: [...selectedGroup.member_ids] } : { memberIds: selected ? [selected.memberId] : [] };
     if (phone) {
@@ -1104,7 +1097,7 @@ function ChatPageContent(): ReactElement {
                     }
                   }}
                   onJump={flashItem}
-                  onMakeTask={(m) => makeTaskFrom(m.body, m.by?.kind === "member" ? m.by.member_id : null)}
+                  onMakeTask={(m) => makeTaskFrom(m.body, m.by?.kind === "member" ? m.by.member_id : null, { id: m.id, by: m.by?.kind === "member" ? firstName(m.by.name) : null, at: m.at })}
                   onGone={() => dropGroup(selectedGroup, `${selectedGroup.name} was deleted.`)}
                   onRead={() => {
                     void readGroup(selectedGroup.id)
@@ -1131,11 +1124,11 @@ function ChatPageContent(): ReactElement {
                     })
                   }
                   onReply={startReply}
-                  onEditTask={(t) => setForm({ who: selected.key, editing: t })}
+                  onEditTask={(t) => openTask(t.id, { tab: "overview", edit: true })}
                   onJump={flashItem}
                   onOpenThread={openThread}
                   renderTask={cardOf}
-                  onMakeTask={(m) => makeTaskFrom(m.body || m.title || "", null)}
+                  onMakeTask={(m) => makeTaskFrom(m.body || m.title || "", null, { id: m.id, by: m.sender === "member" ? selected.first : null, at: m.created_at })}
                 />
               ) : null}
 
@@ -1211,12 +1204,13 @@ function ChatPageContent(): ReactElement {
 
       {panel ? (
         <TaskPanel
-          key={`${panel.taskId ?? "new"}-${panel.tab}-${panel.card ?? ""}`}
+          key={`${panel.taskId ?? "new"}-${panel.tab}-${panel.card ?? ""}-${panel.edit ? "e" : ""}`}
           team={team}
           taskId={panel.taskId}
           create={panel.create ?? null}
           tab={panel.tab}
           card={panel.card ?? null}
+          edit={!!panel.edit}
           onClose={closePanel}
           onOpen={(id) => {
             // A task made from the panel lands in this chat: show its card.
@@ -1258,16 +1252,6 @@ function ChatPageContent(): ReactElement {
       ) : null}
       {dialog?.kind === "settings" ? <ChatSettingsDialog onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "shared" ? <SharedByMeDialog onClose={() => setDialog(null)} /> : null}
-      {form ? (
-        <TaskForm
-          people={everyone}
-          who={form.who}
-          editing={form.editing}
-          title={form.title}
-          onClose={() => setForm(null)}
-          onSubmit={submitTask}
-        />
-      ) : null}
       <Toast message={toast} onDone={() => setToast(null)} tone="success" />
     </div>
   );
