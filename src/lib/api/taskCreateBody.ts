@@ -3,7 +3,7 @@
  * Pure (type imports only) so `node --test` can load it. The screens keep their own `TeamTaskCreate` input; this turns
  * it into the v2 body: `who`, `due {date, time}`, `checklist`, `source`, `client_id`, `created_via`.
  */
-import type { TeamTaskCreate } from "./teamTasks";
+import type { TeamTaskCreate, TeamTaskPatch } from "./teamTasks";
 
 /** Where a task was made from (Make task on a chat line). `label` is for the sheet's source card only, never sent. */
 export interface TaskSource {
@@ -74,4 +74,26 @@ export function buildTaskCreateBody(input: TeamTaskCreate): TaskCreateBodyV2 {
 /** A backend older than v1.7 has no /api/tasks/ route: it answers 404, and the task goes to the v1.4 call instead. */
 export function isMissingRoute(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { status?: unknown }).status === 404;
+}
+
+/**
+ * PATCH /api/tasks/<id>/ body (tasks §6.4: title ≤ 200, checklist ≤ 50, `due {date, time}`). A step sent back with its
+ * `id` keeps its tick; empty titles are dropped. Only the fields the patch names are sent.
+ */
+export function buildTaskPatchBody(p: TeamTaskPatch): Record<string, unknown> {
+  const b: Record<string, unknown> = {};
+  if (p.title !== undefined) b.title = p.title.trim();
+  if (p.note !== undefined) b.note = p.note;
+  if (p.due_at !== undefined) b.due = dueParts(p.due_at);
+  if (p.priority !== undefined) b.priority = p.priority;
+  if (p.repeat !== undefined) b.repeat = p.repeat;
+  if (p.in_order !== undefined) b.in_order = p.in_order;
+  if (p.mode !== undefined) b.mode = p.mode;
+  if (p.steps !== undefined) {
+    b.checklist = p.steps
+      .map((s) => ({ ...(s.id != null ? { id: s.id } : {}), title: s.title.trim(), ...(s.owner_id != null ? { owner_id: s.owner_id } : {}) }))
+      .filter((s) => s.title)
+      .slice(0, 50);
+  }
+  return b;
 }

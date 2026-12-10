@@ -142,11 +142,26 @@ export function TaskPanel({
 
   if (mode.kind !== "view" || !t) {
     if (mode.kind === "view") return null; // the task is gone (or not loaded yet)
+    if (mode.kind === "edit" && !t) {
+      // Edit needs the task: never open a blank new-task form under "Edit task" (it would save blanks or make a copy).
+      return (
+        <div className="tv">
+          <button type="button" className="tv-scrim" aria-label="Close" tabIndex={-1} onClick={onClose} />
+          <aside ref={panelRef} tabIndex={-1} className="tv-panel" role="dialog" aria-modal="true" aria-label="Edit task" aria-busy="true" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+            <p style={{ padding: 24, color: "#6B6B6B" }}>Opening the task…</p>
+            <button type="button" className="tv-btn" style={{ margin: "0 24px" }} onClick={onClose}>
+              Close
+            </button>
+          </aside>
+        </div>
+      );
+    }
     return (
       <div className="tv">
         <button type="button" className="tv-scrim" aria-label="Close" tabIndex={-1} onClick={onClose} />
         <aside ref={panelRef} tabIndex={-1} className="tv-panel" role="dialog" aria-modal="true" aria-label={mode.kind === "edit" ? "Edit task" : "New task"} onKeyDown={(e) => e.key === "Escape" && onClose()}>
           <TaskForm
+            key={mode.kind === "edit" ? `edit-${t?.id}` : "create"}
             bare
             team={team}
             prefill={mode.kind === "create" ? mode.prefill : undefined}

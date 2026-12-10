@@ -35,4 +35,7 @@ test("L41 confirm step words and the off/note lines", () => {
   assert.equal(offLine("Michael"), "Off. Michael can’t use the phone app or the web app. Zinwe on the PC keeps working.");
   assert.equal(offNote(2), "Signed out of 2 phones and browsers.");
   assert.equal(offNote(0), "");
+  assert.equal(offNote(2, [{ platform: "android" }, { platform: "web" }]), "Signed out of 1 phone and 1 browser.", "list loaded: kinds, not the bare count");
+  assert.equal(offNote(2, []), "Signed out of 2 phones and browsers.");
+  assert.equal(offNote(2, null), "Signed out of 2 phones and browsers.");
 });

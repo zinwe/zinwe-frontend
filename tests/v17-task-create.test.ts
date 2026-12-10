@@ -89,3 +89,19 @@ test("deep links: #new=1&m= and #task= keep working", () => {
   assert.deepEqual(parseTaskHash("#task=0"), { create: false, m: null, task: null });
   assert.deepEqual(parseTaskHash(""), { create: false, m: null, task: null });
 });
+
+test("patch body: PATCH /api/tasks/<id>/ names due and checklist, keeps step ids, caps at 50, sends only what changed", async () => {
+  const { buildTaskPatchBody } = await import("../src/lib/api/taskCreateBody.ts");
+  const long = "x".repeat(200);
+  const b = buildTaskPatchBody({
+    title: ` ${long} `,
+    due_at: new Date(2026, 11, 11, 18, 0).toISOString(),
+    steps: [{ id: 7, title: " Draft ", owner_id: 9 }, { title: "", owner_id: null }, { title: "Send", owner_id: null }],
+  });
+  assert.equal((b.title as string).length, 200, "a 121-200 char title is sent whole");
+  assert.deepEqual(b.due, { date: "2026-12-11", time: "18:00" });
+  assert.deepEqual(b.checklist, [{ id: 7, title: "Draft", owner_id: 9 }, { title: "Send" }]);
+  assert.deepEqual(Object.keys(buildTaskPatchBody({ priority: "high" })), ["priority"]);
+  assert.equal((buildTaskPatchBody({ steps: Array.from({ length: 60 }, (_, i) => ({ title: `s${i}`, owner_id: null })) }).checklist as unknown[]).length, 50, "more than 20 items");
+  assert.equal(buildTaskPatchBody({ due_at: null }).due, null, "no due clears it");
+});

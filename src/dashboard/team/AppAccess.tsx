@@ -61,7 +61,7 @@ export function AppAccess({ member, onUpdated, now }: { member: Member; onUpdate
       setAsking(null);
       setOpen(false);
       setSessions(null);
-      setNote(offNote(count));
+      setNote(offNote(count, sessions));
       onUpdated({ ...saved, app_access: false, app_sessions: 0 });
     });
   const turnOn = () =>
@@ -85,7 +85,7 @@ export function AppAccess({ member, onUpdated, now }: { member: Member; onUpdate
       setAsking(null);
       setOpen(false);
       setSessions([]);
-      setNote(`Signed out of ${sessions?.length ? countWords(sessions) : countOnly(count)}.`);
+      setNote(offNote(count, sessions));
       onUpdated({ ...member, app_sessions: 0 });
     });
 

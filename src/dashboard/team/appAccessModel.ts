@@ -58,7 +58,9 @@ export function sessionSub(s: SessionLike, now: number): string {
 export function confirmOffText(name: string): string {
   return `Turn off app access for ${name}? They are signed out of every phone and browser now.`;
 }
-export function offNote(count: number): string {
+/** The kinds are used when the list is loaded ("1 phone and 1 browser"); only the number is known otherwise. */
+export function offNote(count: number, sessions?: ReadonlyArray<Pick<SessionLike, "platform">> | null): string {
+  if (sessions?.length) return `Signed out of ${countWords(sessions)}.`;
   return count > 0 ? `Signed out of ${countOnly(count)}.` : "";
 }
 export function offLine(first: string): string {

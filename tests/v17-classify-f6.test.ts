@@ -87,3 +87,10 @@ test("L66: the tray's address rule: ordinal house number, up to 4 name words tha
   assert.equal(findAddress("We need 5 ct of paper, glue, tape"), null);
   assert.equal(findAddress("Pick 3rd party tools, then 4th Floor, Tower, Delhi"), null, "no street word, no address");
 });
+
+test("L66: street words and ordinal suffixes match in any casing, like the tray's (?i:)", () => {
+  assert.ok(findAddress("Deliver to 12 MG sTreet, Pune 411001"), "sTreet");
+  assert.ok(findAddress("Come to 3rd Cross rD 560001"), "rD");
+  assert.ok(findAddress("Meet at 22Nd Main ROAD 560001"), "22Nd");
+  assert.equal(findAddress("2 dR visits, 3 tests, 4 follow ups"), null, "short street words still need the shape");
+});

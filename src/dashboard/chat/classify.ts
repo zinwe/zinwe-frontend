@@ -47,8 +47,9 @@ const OTP = /\b(?:otp|passcode|verification(?:\s+code)?|(?:sign[ -]?in|log[ -]?i
  * The same rule as the Windows tray (SmartBubbles.cs Street, DECISIONS L66).
  */
 const STREET_WORDS = ["street", "st", "road", "rd", "avenue", "ave", "lane", "ln", "boulevard", "blvd", "drive", "dr", "marg", "nagar", "colony", "sector", "plaza", "highway", "hwy", "way", "court", "ct"];
-const cases = (w: string) => `${w}|${w[0].toUpperCase()}${w.slice(1)}|${w.toUpperCase()}`;
-const STREET = new RegExp(String.raw`\b\d{1,5}(?:st|nd|rd|th|ST|ND|RD|TH|[A-Za-z])?,?[ \t]+(?:[A-Z0-9][A-Za-z0-9.'&-]*,?[ \t]+){1,4}?(?:${STREET_WORDS.map(cases).join("|")})\b`);
+// Every casing, like the tray's (?i:...): each letter becomes a [xX] class (JS has no scoped i flag everywhere).
+const cases = (w: string) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
+const STREET = new RegExp(String.raw`\b\d{1,5}(?:[sS][tT]|[nN][dD]|[rR][dD]|[tT][hH]|[A-Za-z])?,?[ \t]+(?:[A-Z0-9][A-Za-z0-9.'&-]*,?[ \t]+){1,4}?(?:${STREET_WORDS.map(cases).join("|")})\b`);
 const VENUE_PREFIX = /^(?:[A-Z][\w&.'-]*[ \t]+){0,3}[A-Z][\w&.'-]*,[ \t]*$/;
 const POSTAL = /\b\d{5,6}\b/;
 const MENTION_OR_TASK = /(@[A-Za-z][\w-]*)|(\btask\s*#(\d{1,8})\b)/gi;

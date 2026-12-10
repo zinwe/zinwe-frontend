@@ -1,5 +1,5 @@
 import { authedRequest } from "./http";
-import { buildTaskCreateBody, isMissingRoute, type TaskSource } from "./taskCreateBody";
+import { buildTaskCreateBody, buildTaskPatchBody, isMissingRoute, type TaskSource } from "./taskCreateBody";
 
 /**
  * v1.4 team tasks (contract: zinwe-wt/_v14/api-v14.md §1, from BRIEF.md §1a). Owner side, token auth.
@@ -202,8 +202,21 @@ export function createTeamTaskLegacy(input: TeamTaskCreate): Promise<TeamTaskJso
   return authedRequest<TeamTaskJson>("/api/devices/tasks/", { method: "POST", body: v14 });
 }
 
-/** PATCH /api/devices/tasks/<id>/ — title, note, due, priority, repeat, in order, steps (add, rename, owner). */
-export function patchTeamTask(id: number, patch: TeamTaskPatch): Promise<TeamTaskJson> {
+/**
+ * PATCH /api/tasks/<id>/ (tasks §6.4: title ≤ 200, checklist ≤ 50). A backend older than v1.7 has no such route (404),
+ * so the same edit goes to the v1.4 call instead (title ≤ 120, steps ≤ 20).
+ */
+export async function patchTeamTask(id: number, patch: TeamTaskPatch): Promise<TeamTaskJson> {
+  try {
+    return await authedRequest<TeamTaskJson>(`/api/tasks/${id}/`, { method: "PATCH", body: buildTaskPatchBody(patch) });
+  } catch (err) {
+    if (!isMissingRoute(err)) throw err;
+    return patchTeamTaskLegacy(id, patch);
+  }
+}
+
+/** PATCH /api/devices/tasks/<id>/ — the v1.4 call: title, note, due, priority, repeat, in order, steps. */
+export function patchTeamTaskLegacy(id: number, patch: TeamTaskPatch): Promise<TeamTaskJson> {
   return authedRequest<TeamTaskJson>(`/api/devices/tasks/${id}/`, { method: "PATCH", body: patch });
 }
 
