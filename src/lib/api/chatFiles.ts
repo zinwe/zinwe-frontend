@@ -119,6 +119,11 @@ export interface RegisterInput {
   batch_id?: string;
   /** Required for the owner: this browser's id (the holder is b<owner>.<browser_id>). */
   browser_id: string;
+  /**
+   * CHAT-04 (L72 / core C46): a voice note. The server then wants a webm/ogg/oga/opus/m4a/mp4 name, an audio/webm,
+   * audio/ogg or audio/mp4 MIME and `duration_s` 0 < d ≤ 120; it answers 400 on `name` / `mime` / `duration_s`.
+   */
+  voice_note?: boolean;
 }
 
 /** POST /api/chat/files/ (JSON) → 201 FileJSON. 400 {"size": ["Files can be up to 2 GB on your plan."]}, 403 off. */

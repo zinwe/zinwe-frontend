@@ -12,6 +12,11 @@ import { useFileSharing } from "./fileSharing";
 import { changeGroupMessage, postGroupMessage } from "./groupsSource";
 import { dropProps, pasteFile, useAttach } from "./useAttach";
 import type { ReplyTarget } from "./reply";
+import { useVoiceNote } from "./useVoiceNote";
+import { registerVoiceNote, type Recording } from "./voiceSend";
+import { NoRoom } from "./fileHold";
+import { sendFailure } from "../../lib/api";
+import { VOICE_COPY, voicePreview } from "../../lib/voiceNote";
 
 type Person = TaskPerson & { memberId: number };
 
@@ -342,6 +347,42 @@ export function ChatComposer({
     setTag(null);
   };
 
+  // CHAT-04 (F7): a voice note is a shared file with `voice_note: true` (kept in this browser), sent as its own line.
+  const sendVoice = async (rec: Recording) => {
+    if (!g && delivery === "email") {
+      setError(VOICE_COPY.emailOnly);
+      return;
+    }
+    setError(null);
+    try {
+      const file = await registerVoiceNote(rec, g ? g.name : (person?.name ?? ""));
+      if (g) {
+        const line = await postGroupMessage(g.id, "", reply?.messageId ?? null, file.id);
+        onGroupSent?.(line, false);
+        return;
+      }
+      if (!person) return;
+      const message = await sendMessage(person.memberId, {
+        title: reply ? reply.subject : voicePreview(file.duration_s),
+        body: "",
+        severity: urgency,
+        channel: delivery,
+        file_id: file.id,
+      });
+      setNotice(delivery === "chat_email" ? `Sent to ${first}'s PC and emailed.` : null);
+      onSent?.(delivery, message);
+    } catch (err) {
+      setError(err instanceof NoRoom ? sendFailure({ noRoom: true }).message : errorMessage(err));
+    }
+  };
+  const voice = useVoiceNote({
+    phone,
+    enabled: canAttach && !text.trim() && !hasFile && !pending,
+    onSend: sendVoice,
+    onError: setError,
+    micClass: phone ? "cv-mtool cv-mtool--icon vr-micbtn" : "cicon vr-micbtn",
+  });
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const composing = e.nativeEvent.isComposing || e.keyCode === 229;
     if (atOpen) {
@@ -529,6 +570,9 @@ export function ChatComposer({
             <span style={{ fontSize: 11.5, color: "#6B6B6B", padding: "4px 8px" }}>↑ ↓ to choose · Enter to open · Esc to close</span>
           </div>
         ) : null}
+        {voice.bar ? (
+          voice.bar
+        ) : (
         <div className={phone ? "cbox cbox--m" : "cbox cbox--d"}>
           {textarea}
           {phone ? (
@@ -599,6 +643,7 @@ export function ChatComposer({
                 </button>
               )}
               <span className="cv-mgrow" />
+              {voice.mic}
               <button
                 type="button"
                 className="csend cv-msend"
@@ -672,10 +717,12 @@ export function ChatComposer({
                 )}
               </div>
               <span className="cv-mgrow" />
+              {voice.mic}
               {sendButton}
             </div>
           )}
         </div>
+        )}
         {phone && menu ? (
           <div
             ref={menuRef}
