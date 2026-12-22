@@ -8,6 +8,7 @@
  * No imports from React or the engine's runtime: the unit tests run it under plain Node.
  */
 import type { TaskBoardJson, TeamTaskJson } from "../../lib/api/teamTasks.ts";
+import { TOPIC_TASKS } from "../live/topics.ts";
 
 export type DayLane = "today" | "next" | "done";
 
@@ -117,8 +118,10 @@ export const MORE_LINE = `More tasks are not shown here: the board holds the new
 /** "25 tasks on your day. ..." The phone has no drag: it says to use the Move button. */
 export function dayHint(n: number, phone = false): string {
   const count = `${n} ${n === 1 ? "task" : "tasks"} on your day.`;
-  const how = phone ? "Use a task’s Move button to plan it." : "Drag a task to plan it, or use its Move button.";
-  return `${count} ${how} Done approves it. Moving a task never changes its due date.`;
+  // Board words (DashTasks / DashPhoneTasks hint, int17 review 11): "tile", not "task", after the count. The phone keeps
+  // only the Move button (no drag on a phone, F4/F5 review 7), so its hint drops the drag clause.
+  const how = phone ? "Use a tile’s Move button to plan it." : "Drag a tile to plan it, or use its Move button.";
+  return `${count} ${how} Done approves it. Moving a tile never changes its due date.`;
 }
 
 /**
@@ -168,3 +171,10 @@ export function computedLane(t: LaneInput, now: number): DayLane | null {
   if (t.status === "review" || t.status === "help" || t.status === "cantdo") return "today";
   return t.dueAt != null && t.dueAt < start + 86_400_000 ? "today" : "next";
 }
+
+/**
+ * The live topics the Day board reloads on (int17 review 6): the same `tasks` topic as the task list (useTeamTasks),
+ * so `task.placed` (this owner's other session), `task.upsert` and `task.removed` reach the board at once; the 15 s
+ * poll stays as the safety net (stretched while live is healthy, like the list).
+ */
+export const DAY_BOARD_TOPICS: readonly string[] = [TOPIC_TASKS];

@@ -3,16 +3,31 @@
  * No React here: the unit tests run it under plain Node.
  */
 
+/** Which inner list a key came from: "Add people or a group" (`.tv-who`) or a checklist item's "Who does it" (`.tv-own`). */
+export type InnerList = "who" | "own";
+
 /**
  * What Escape closes inside the New task / Edit task sheet. An open inner list ("Add people or a group", a checklist
  * item's "Who does it") closes on its own and the sheet stays; only with no inner list open does Escape close the
- * sheet (L77 F4/F5 (1)).
+ * sheet (L77 F4/F5 (1)). The list the key came FROM goes first (int17 review 1/8): Escape inside an item's list closes
+ * that list, never the people picker, even if both were somehow open; a key from outside any open list closes the
+ * list that is open.
  */
-export function escapeTarget(key: string, open: { pick: boolean; ownerPick: number }): "picker" | "owner" | "sheet" | null {
+export function escapeTarget(key: string, from: InnerList, open: { pick: boolean; ownerPick: number }): "picker" | "owner" | "sheet" | null {
   if (key !== "Escape") return null;
-  if (open.pick) return "picker";
-  if (open.ownerPick >= 0) return "owner";
-  return "sheet";
+  const own = open.ownerPick >= 0;
+  // The list the key came from first; then whichever other list is still open; only then the sheet.
+  if (from === "who") return open.pick ? "picker" : own ? "owner" : "sheet";
+  return own ? "owner" : open.pick ? "picker" : "sheet";
+}
+
+/**
+ * Opening one inner list closes the other (int17 review 1/8), so at most one list is open and Escape always has one
+ * clear target. `which` is the list being toggled; returns the state patch.
+ */
+export function toggleInner(which: InnerList, open: { pick: boolean; ownerPick: number }, item = -1): { pick: boolean; ownerPick: number } {
+  if (which === "who") return { pick: !open.pick, ownerPick: -1 };
+  return { pick: false, ownerPick: open.ownerPick === item ? -1 : item };
 }
 
 /** A plain line stays 4.5 s; a line with Undo 5 s (as before v1.7). */

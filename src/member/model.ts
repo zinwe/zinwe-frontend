@@ -78,11 +78,22 @@ export const NOTICE_URL = "/legal/member-notice";
 export const MEMBER_NOTICE_LIVE = false;
 export const NOTICE_FALLBACK_URL = "/legal#privacy";
 
+/** True when `s` has a C0 control character (tab, newline, NUL…) or DEL. */
+function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return true;
+  }
+  return false;
+}
+
 /** Where "Read the member notice" goes, and its words. */
 export function noticeLink(url: string | null | undefined): { href: string; label: string } {
   const given = (url ?? "").trim();
-  // Only a site path or an https page is a link (never javascript:, data: or a protocol-relative host).
-  const u = /^(\/(?![/\\])|https:\/\/)/.test(given) ? given : NOTICE_URL;
+  // Only a site path or an https page is a link (never javascript:, data: or a protocol-relative host). Any control
+  // character refuses the link: browsers drop tab / newline inside a URL, so "/\t/evil.example" would become
+  // "//evil.example", another host (int17 review 2).
+  const u = !hasControlChar(given) && /^(\/(?![/\\])|https:\/\/)/.test(given) ? given : NOTICE_URL;
   const missing = !MEMBER_NOTICE_LIVE && u.split(/[?#]/)[0].replace(/\/+$/, "").endsWith("/legal/member-notice");
   return missing ? { href: NOTICE_FALLBACK_URL, label: "Read how Zinwe handles your data" } : { href: u, label: "Read the member notice" };
 }

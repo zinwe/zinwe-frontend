@@ -8,6 +8,7 @@
  *   const detach = attachPageSignals(live); live.start();
  */
 import { API_BASE } from "../api/http.ts";
+import { APP_VERSION } from "../appVersion.ts";
 import { LiveClient } from "./client.ts";
 import type { LiveDeps } from "./client.ts";
 import { watchSleep } from "./sleep.ts";
@@ -30,7 +31,7 @@ export function browserDeps(options: BrowserLiveOptions): LiveDeps {
 }
 
 export function createBrowserLiveClient(options: BrowserLiveOptions): LiveClient {
-  return new LiveClient(browserDeps(options), options.client ?? { app: "web", version: "1.7.0" });
+  return new LiveClient(browserDeps(options), options.client ?? { app: "web", version: APP_VERSION });
 }
 
 /**

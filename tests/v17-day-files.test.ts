@@ -82,7 +82,7 @@ test("undo: with no seconds_left it counts down from `until`, never below zero",
 test("words: the hint counts tasks and says the due date never moves; the more line names both caps", () => {
   assert.match(dayHint(25), /^25 tasks on your day\./);
   assert.match(dayHint(1), /^1 task on your day\./);
-  assert.match(dayHint(3), /Moving a task never changes its due date\.$/);
+  assert.match(dayHint(3), /Moving a tile never changes its due date\.$/);
   assert.match(MORE_LINE, /500 open/);
   assert.match(MORE_LINE, /100 done today/);
 });

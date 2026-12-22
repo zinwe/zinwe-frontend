@@ -7,6 +7,7 @@ import {
   applyPlaced,
   boardOf,
   computedLane,
+  DAY_BOARD_TOPICS,
   dayHint,
   endAfterId,
   DAY_LANES,
@@ -68,7 +69,9 @@ interface Tile {
 export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks; onOpen: (id: number, opts?: OpenOpts) => void; say: Say; phone: boolean; match: (t: TTask) => boolean }): ReactElement {
   const { dir, now } = team;
   const load = useCallback((signal: AbortSignal): Promise<DayBoardAnswer | null> => loadDayBoard(signal), []);
-  const res = useResource(load, { pollMs: DAY_BOARD_POLL_MS });
+  // int17 review 6: on the F2 live channel like useTeamTasks, so task.placed (the owner's other tab) and task.upsert
+  // (a member finished) reload the board at once, not at the next poll.
+  const res = useResource(load, { pollMs: DAY_BOARD_POLL_MS, live: DAY_BOARD_TOPICS });
   const { reload, setData } = res;
   useEffect(() => {
     window.addEventListener(TEAM_TASKS_CHANGED, reload);

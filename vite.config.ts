@@ -1,11 +1,8 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, loadEnv, type UserConfig } from 'vite'
 import { applyAppVersion } from './build/appVersion.ts'
 import { seoPages } from './build/seoPages.ts'
-
-// L77: VITE_APP_VERSION = package.json's version (src/lib/appVersion.ts). Vite reads VITE_* from process.env after
-// this file runs, so the value reaches import.meta.env in dev, preview and build.
-applyAppVersion(process.env, new URL('./package.json', import.meta.url))
 
 // The Django backend runs on 127.0.0.1:8000 during development. Requests to
 // /api/* are proxied there, so the browser only ever talks to the Vite origin
@@ -24,8 +21,7 @@ const apiProxy = {
   '/sitemap-pages.xml': backend,
 }
 
-// https://vite.dev/config/
-export default defineConfig({
+const config: UserConfig = {
   // seoPages: a static, search-ready HTML file per public page + sitemap.xml (build/seoPages.ts).
   plugins: [react(), seoPages()],
   server: {
@@ -38,4 +34,14 @@ export default defineConfig({
     strictPort: true,
     proxy: apiProxy,
   },
+}
+
+// https://vite.dev/config/
+export default defineConfig(({ mode }) => {
+  // L77: VITE_APP_VERSION = package.json's version (src/lib/appVersion.ts), unless the shell / CI or a .env* file for
+  // this mode sets one (loadEnv reads those files first). Vite reads VITE_* from process.env after this runs, so the
+  // value reaches import.meta.env in dev, preview and build.
+  const root = fileURLToPath(new URL('.', import.meta.url))
+  applyAppVersion(process.env, new URL('./package.json', import.meta.url), loadEnv(mode, root, 'VITE_APP_VERSION'))
+  return config
 })

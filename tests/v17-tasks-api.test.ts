@@ -114,9 +114,9 @@ test("drops: an empty-area drop and a menu move land at the end of the lane (aft
 });
 
 test("words: the phone hint names the Move button instead of dragging; the caps are the contract's 500 and 100", () => {
-  assert.match(dayHint(4, true), /^4 tasks on your day\. Use a task’s Move button to plan it\./);
+  assert.match(dayHint(4, true), /^4 tasks on your day\. Use a tile’s Move button to plan it\./);
   assert.doesNotMatch(dayHint(4, true), /Drag/);
-  assert.match(dayHint(4), /Drag a task to plan it/);
+  assert.match(dayHint(4), /Drag a tile to plan it/);
   assert.equal(BOARD_OPEN_CAP, 500);
   assert.equal(BOARD_DONE_CAP, 100);
 });

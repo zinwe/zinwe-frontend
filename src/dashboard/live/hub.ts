@@ -15,6 +15,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { attachPageSignals, createBrowserLiveClient, STRETCHED_POLL_MS } from "../../lib/live/index.ts";
 import type { LiveClient, LiveNote, LiveStatus } from "../../lib/live/index.ts";
+import { APP_VERSION, webAppHeader } from "../../lib/appVersion.ts";
 import { getToken } from "../../lib/session";
 import {
   EMPTY_TYPING,
@@ -119,6 +120,10 @@ export function startLive(): () => void {
         const token = getToken();
         return token ? `Token ${token}` : null;
       },
+      // L77(5), int17 review 9: one version source. The ticket call carries X-Zinwe-App (core §3.3, §6) and the
+      // socket's auth frame names the same version, both from package.json via VITE_APP_VERSION.
+      appHeader: webAppHeader(APP_VERSION),
+      client: { app: "web", version: APP_VERSION },
     });
     client = made;
     offNotes = made.on(onNote);

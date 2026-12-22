@@ -5,7 +5,7 @@ import { clock, dayAt, dayDiff, dayWords, dueDay, dueIso, groupIn, keyOf, member
 import { avStyle } from "./actions";
 import { Av, IcCal, IcChat, IcChev, IcClock, IcClose, IcGroup, IcPerson, IcPlus, IcTick, type Say, type TaskPrefill } from "./parts";
 import { FilesField, type ReadyFile } from "./TaskFiles";
-import { escapeTarget } from "./sheetModel";
+import { escapeTarget, toggleInner } from "./sheetModel";
 import { useAttach } from "../chat/useAttach";
 import type { TeamTasks } from "./useTeamTasks";
 
@@ -240,11 +240,12 @@ export function TaskForm({
 
   const ownerOpts = (i: number) => [null, ...keys].map((k) => ({ k, on: (f.steps[i]?.owner ?? null) === k }));
 
-  // L77 F4/F5 (1): Escape inside an open list ("Add people or a group", "Who does this item") closes that list only;
+  // L77 F4/F5 (1): Escape inside an open list ("Add people or a group", "Who does this item") closes THAT list only
+  // (the one the key came from, e.currentTarget; opening one list closes the other, toggleInner);
   // the sheet's own Escape (on its dialog) never sees it. Focus goes back to that list's own button, found in the
   // sheet (not in the field the key came from), so an item's list closed from the Who field still returns focus right.
   const onInnerEscape = (e: KeyboardEvent<HTMLElement>) => {
-    const hit = escapeTarget(e.key, f);
+    const hit = escapeTarget(e.key, e.currentTarget.classList.contains("tv-who") ? "who" : "own", f);
     if (hit !== "picker" && hit !== "owner") return;
     e.preventDefault();
     e.stopPropagation();
@@ -320,7 +321,7 @@ export function TaskForm({
                 </span>
               ))}
               {editing ? null : (
-                <button type="button" className="tv-who__add" aria-expanded={f.pick} onClick={() => set({ pick: !f.pick })}>
+                <button type="button" className="tv-who__add" aria-expanded={f.pick} onClick={() => set(toggleInner("who", f))}>
                   <IcPlus />
                   Add people or a group
                 </button>
@@ -475,7 +476,7 @@ export function TaskForm({
                         {f.inOrder && i > 0 ? <small>{`After item ${i}`}</small> : null}
                       </span>
                       <span className="tv-own" onKeyDown={onInnerEscape}>
-                        <button type="button" aria-label={`Who does item ${i + 1}: ${owner?.first ?? "Anyone"}`} aria-expanded={f.ownerPick === i} onClick={() => set({ ownerPick: f.ownerPick === i ? -1 : i })}>
+                        <button type="button" aria-label={`Who does item ${i + 1}: ${owner?.first ?? "Anyone"}`} aria-expanded={f.ownerPick === i} onClick={() => set(toggleInner("own", f, i))}>
                           {owner ? (
                             <span className="tv-av" style={avStyle(owner)}>
                               {owner.ini}
