@@ -32,9 +32,12 @@ export const VOICE_COPY = {
   tooShort: "Hold the mic to record a voice note.",
   noMic: "Zinwe can't use your microphone. Allow it for this site in the browser, then try again.",
   noDevice: "No microphone was found. Plug one in, then try again.",
+  micBusy: "Your microphone is in use by another app. Close it, then try again.",
   unsupported: "This browser can't record voice notes. Try Chrome, Edge or Firefox.",
   emailOnly: "A voice note goes to their PC. Pick Chat or Chat + email to send it.",
   memberWeb: "Voice notes are recorded in the Zinwe app on your PC or phone. You can play them here.",
+  /** Member web (L34, L36): your own note was recorded in the Zinwe app on your PC or phone, which is off now. */
+  memberOwnOffline: "You recorded this in the Zinwe app. It plays while that PC or phone is on.",
   cantPlay: "This voice note can't play in this browser. Download it instead.",
 } as const;
 
@@ -182,6 +185,17 @@ export function levelOf(frame: ArrayLike<number>): number {
 export function micErrorText(name: string | undefined): string {
   if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") return VOICE_COPY.noMic;
   if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") return VOICE_COPY.noDevice;
+  // Permission was given, but the device can't be opened (held by another app, or a hardware fault).
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") return VOICE_COPY.micBusy;
   if (name === "unsupported") return VOICE_COPY.unsupported;
   return VOICE_COPY.noMic;
+}
+
+/**
+ * The owner's composer shows the mic (F7) only when a voice note can go out as things stand: file sharing on, not
+ * editing, an empty box, no file waiting, nothing sending, and not "Email only" to a person (a voice note goes to
+ * their PC; a group has no email choice). Checked before recording, so a 2-minute note is never lost to a refusal.
+ */
+export function voiceMicOn(s: { canAttach: boolean; text: string; hasFile: boolean; pending: boolean; group: boolean; delivery: string }): boolean {
+  return s.canAttach && !s.text.trim() && !s.hasFile && !s.pending && (s.group || s.delivery !== "email");
 }

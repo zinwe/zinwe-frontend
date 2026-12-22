@@ -30,6 +30,8 @@ export interface VoicePlayerProps {
   isOnline: (ticket: FileTicket) => Promise<boolean>;
   /** Width class: in a thread bubble (default) or compact. */
   compact?: boolean;
+  /** Your own note whose copy isn't here and whose device is off (default: the owner's "another browser" line). */
+  ownOffline?: string;
 }
 
 const BARS = 36;
@@ -48,7 +50,7 @@ function setRate(el: HTMLAudioElement | null, speed: number): void {
   if (el) el.playbackRate = speed;
 }
 
-export function VoicePlayer({ file, first, mine, local, getTicket, isOnline, compact = false }: VoicePlayerProps): ReactElement {
+export function VoicePlayer({ file, first, mine, local, getTicket, isOnline, compact = false, ownOffline = OWN_ELSEWHERE }: VoicePlayerProps): ReactElement {
   const audio = useRef<HTMLAudioElement | null>(null);
   const objectUrl = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -183,7 +185,7 @@ export function VoicePlayer({ file, first, mine, local, getTicket, isOnline, com
           {speedLabel(speed)}
         </button>
       </span>
-      {offline ? <span className="vn-note">{mine ? OWN_ELSEWHERE : offlineText(first)}</span> : null}
+      {offline ? <span className="vn-note">{mine ? ownOffline : offlineText(first)}</span> : null}
       {phase === "error" && error ? (
         <span className="vn-note err" role="alert">
           {error}

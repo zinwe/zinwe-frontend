@@ -16,7 +16,7 @@ import { useVoiceNote } from "./useVoiceNote";
 import { registerVoiceNote, type Recording } from "./voiceSend";
 import { NoRoom } from "./fileHold";
 import { sendFailure } from "../../lib/api";
-import { VOICE_COPY, voicePreview } from "../../lib/voiceNote";
+import { VOICE_COPY, voiceMicOn, voicePreview } from "../../lib/voiceNote";
 
 type Person = TaskPerson & { memberId: number };
 
@@ -377,7 +377,7 @@ export function ChatComposer({
   };
   const voice = useVoiceNote({
     phone,
-    enabled: canAttach && !text.trim() && !hasFile && !pending,
+    enabled: voiceMicOn({ canAttach, text, hasFile, pending, group: !!g, delivery }),
     onSend: sendVoice,
     onError: setError,
     micClass: phone ? "cv-mtool cv-mtool--icon vr-micbtn" : "cicon vr-micbtn",

@@ -258,3 +258,36 @@
     min-height: 44px;
   }
 }
+
+/* CHAT-04 (F7, wave 7): the recording bar inside the narrow composers (TaggedComposer: docked chat windows, a
+   person's chat panel). It takes the box's place; the hint line is dropped and Send is the orange round button. */
+.tc__box--voice .vr {
+  gap: 8px;
+  padding: 8px;
+  min-height: 56px;
+  border: 0;
+}
+.tc__box--voice .vr-cancel {
+  height: 36px;
+  padding: 0 10px;
+}
+.tc__box--voice .vr-hint {
+  display: none;
+}
+.tc__box--voice .vr-send {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--z-accent, #f26a0a);
+  color: #fff;
+  cursor: pointer;
+}
+.tc__box--voice .vr-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

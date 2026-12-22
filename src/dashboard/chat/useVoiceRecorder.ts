@@ -38,6 +38,8 @@ export function useVoiceRecorder(): VoiceRecorder {
   const ctx = useRef<AudioContext | null>(null);
   const timer = useRef<number | null>(null);
   const type = useRef("");
+  // Set when the component goes away: a mic that opens after that (permission prompt still up) is closed at once.
+  const disposed = useRef(false);
 
   const release = useCallback(() => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -48,17 +50,18 @@ export function useVoiceRecorder(): VoiceRecorder {
     ctx.current = null;
   }, []);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    disposed.current = false;
+    return () => {
+      disposed.current = true;
       try {
         if (rec.current && rec.current.state !== "inactive") rec.current.stop();
       } catch {
         // Already stopped.
       }
       release();
-    },
-    [release],
-  );
+    };
+  }, [release]);
 
   const stopRecorder = useCallback(
     () =>
@@ -87,6 +90,11 @@ export function useVoiceRecorder(): VoiceRecorder {
     setStatus("starting");
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (disposed.current) {
+        // The composer closed while the browser was asking (chat switched): never start, turn the mic light off.
+        s.getTracks().forEach((t) => t.stop());
+        return false;
+      }
       stream.current = s;
       const picked = pickRecordType((t) => MediaRecorder.isTypeSupported(t));
       const r = picked ? new MediaRecorder(s, { mimeType: picked, audioBitsPerSecond: 32_000 }) : new MediaRecorder(s);
