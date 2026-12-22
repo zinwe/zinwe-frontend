@@ -10,15 +10,14 @@
 import { clearMemberToken } from "../memberSession";
 import { normaliseFile, parseTicket, type ChatFile, type FileTicket } from "../chatFileModel";
 import type { AdminMessageJSON, ConversationJSON, MeJSON, TaskJSON } from "../../member/model";
-import { WEB_VERSION, webAppHeader } from "../appVersion";
+import { APP_VERSION, webAppHeader } from "../appVersion";
 import { ApiError, ERROR_COPY } from "./errors";
 import { API_BASE } from "./http";
 import { memberCall, MemberApiError, type MemberRequestOptions } from "./memberCore";
 
 export { MemberApiError, subscribeMemberGate, UPDATE_COPY, type MemberGate } from "./memberCore";
 
-/** This build's version (core §6): `VITE_APP_VERSION` when the build sets it. */
-const APP_VERSION = (import.meta.env.VITE_APP_VERSION ?? "").trim() || WEB_VERSION;
+// This build's version (core §6) comes from lib/appVersion.ts (VITE_APP_VERSION from package.json, else WEB_VERSION).
 const TRANSPORT = { base: API_BASE, appHeader: webAppHeader(APP_VERSION) };
 
 /** The member route isn't on this server yet (404 on the route itself). */

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { errorMessage, type TeamTaskRepeat } from "../../lib/api";
 import { newClientId } from "../../lib/api/taskCreateBody";
 import { clock, dayAt, dayDiff, dayWords, dueDay, dueIso, groupIn, keyOf, memberIdOf, namesOf, personIn, type Directory, type TTask } from "./engine";
 import { avStyle } from "./actions";
 import { Av, IcCal, IcChat, IcChev, IcClock, IcClose, IcGroup, IcPerson, IcPlus, IcTick, type Say, type TaskPrefill } from "./parts";
 import { FilesField, type ReadyFile } from "./TaskFiles";
+import { escapeTarget } from "./sheetModel";
 import { useAttach } from "../chat/useAttach";
 import type { TeamTasks } from "./useTeamTasks";
 
@@ -239,6 +240,20 @@ export function TaskForm({
 
   const ownerOpts = (i: number) => [null, ...keys].map((k) => ({ k, on: (f.steps[i]?.owner ?? null) === k }));
 
+  // L77 F4/F5 (1): Escape inside an open list ("Add people or a group", "Who does this item") closes that list only;
+  // the sheet's own Escape (on its dialog) never sees it. Focus goes back to that list's own button, found in the
+  // sheet (not in the field the key came from), so an item's list closed from the Who field still returns focus right.
+  const onInnerEscape = (e: KeyboardEvent<HTMLElement>) => {
+    const hit = escapeTarget(e.key, f);
+    if (hit !== "picker" && hit !== "owner") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sheet = e.currentTarget.closest<HTMLElement>('[role="dialog"]') ?? document;
+    const opener = sheet.querySelector<HTMLButtonElement>(hit === "picker" ? ".tv-who__add" : '.tv-own button[aria-expanded="true"]');
+    set(hit === "picker" ? { pick: false } : { ownerPick: -1 });
+    opener?.focus();
+  };
+
   const body = (
     <>
       <div className="tv-ph">
@@ -277,7 +292,7 @@ export function TaskForm({
 
           <div className="tv-fld">
             <span className="tv-lab">Who</span>
-            <div className="tv-who">
+            <div className="tv-who" onKeyDown={onInnerEscape}>
               {gsel.map((gk) => {
                 const G = groupIn(dir, gk);
                 if (!G) return null;
@@ -459,7 +474,7 @@ export function TaskForm({
                         <span>{s.text}</span>
                         {f.inOrder && i > 0 ? <small>{`After item ${i}`}</small> : null}
                       </span>
-                      <span className="tv-own">
+                      <span className="tv-own" onKeyDown={onInnerEscape}>
                         <button type="button" aria-label={`Who does item ${i + 1}: ${owner?.first ?? "Anyone"}`} aria-expanded={f.ownerPick === i} onClick={() => set({ ownerPick: f.ownerPick === i ? -1 : i })}>
                           {owner ? (
                             <span className="tv-av" style={avStyle(owner)}>

@@ -23,6 +23,7 @@ Copy `.env.example` to `.env` if you need to override anything.
 | Variable            | Default | Meaning |
 | ------------------- | ------- | ------- |
 | `VITE_API_BASE_URL` | empty   | Origin of the Django API, no trailing slash. Leave it empty for local development so requests use the proxy. In production set it to e.g. `https://api.zinwe.io`, and allow this site's origin in the backend's CORS settings. |
+| `VITE_APP_VERSION`  | package.json `version` | The web app's version, sent by the member web as `X-Zinwe-App: web/<version>`. `vite.config.ts` sets it from package.json (`build/appVersion.ts`) unless the environment already has one; bump package.json at each web release. Without a real version, `WEB_VERSION` in `src/lib/appVersion.ts` is used. |
 
 ## How the API proxy works
 

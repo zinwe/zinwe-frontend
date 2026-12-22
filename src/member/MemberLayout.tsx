@@ -17,7 +17,7 @@ import { Brand } from "../components/ui/Brand";
 import { useAuthFonts } from "../portal/v13/authFonts";
 import { acceptMemberNotice, getMemberMe, memberLogout, MemberApiError, subscribeMemberGate, UPDATE_COPY } from "../lib/api/member";
 import { getMemberToken, subscribeMemberToken } from "../lib/memberSession";
-import { consentCopy, consentVersion, forToken, initials, needsConsent, normaliseConsent, trapFocus, type MeJSON } from "./model";
+import { consentCopy, consentVersion, forToken, initials, needsConsent, noticeLink, normaliseConsent, trapFocus, type MeJSON } from "./model";
 import { MemberContext, type MemberCtx } from "./memberContext";
 import "../styles/dash13.css";
 import "./member.css";
@@ -58,6 +58,7 @@ function ConsentStep({ me, onDone, onDecline }: { me: MeJSON; onDone: (me: MeJSO
   const card = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const copy = consentCopy(me.consent, me.company.name, me.company.owner_first_name);
+  const notice = noticeLink(me.consent.notice_url);
 
   // A keyboard or screen-reader user starts on the card, not behind it.
   useEffect(() => {
@@ -97,8 +98,8 @@ function ConsentStep({ me, onDone, onDecline }: { me: MeJSON; onDone: (me: MeJSO
           {copy.body} Chats with a teammate are private: your company owner cannot read them.
         </p>
         <p>
-          <a href={me.consent.notice_url || "/legal/member-notice"} target="_blank" rel="noreferrer">
-            Read the member notice
+          <a href={notice.href} target="_blank" rel="noreferrer">
+            {notice.label}
           </a>
         </p>
         {error ? (

@@ -188,7 +188,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
       if (server) setData({ ...server, tasks: applyPlaced(server.tasks, id, answer.board, answer.task) });
       if (lane === "done") {
         const settled = answer.task ? toTask(answer.task, dir, clock) : tile.task;
-        say("Approved", () => void undo({ ...settled, raw: answer.task ?? tile.raw }));
+        say("Approved", () => void undo({ ...settled, raw: answer.task ?? tile.raw }), { day: true });
       } else if (from === "done") {
         say(left > 0 ? `Moved to ${lane === "today" ? "Today" : "Next"}. The approval is undone.` : `Reopened and moved to ${lane === "today" ? "Today" : "Next"}. It is back with the team.`);
       } else {

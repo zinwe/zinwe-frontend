@@ -70,6 +70,22 @@ export type VerifyResult = { kind: "signed"; data: SignedIn } | { kind: "choose"
 /** The member notice version phones and the member web accept (DECISIONS L49, core C41); the server's own wins. */
 export const MEMBER_NOTICE_VERSION = "2026-10-22";
 export const NOTICE_URL = "/legal/member-notice";
+/**
+ * L77 F7/F9 (1): the member notice page (site lane LG7, v2.0) is not on the site yet; until it is, the link goes to
+ * the privacy section of /legal (team data, "employees should ask their employer first"). LG7 flips this to true
+ * when it adds the `member-notice` page (a test ties the two together). LG7 must land before R4.
+ */
+export const MEMBER_NOTICE_LIVE = false;
+export const NOTICE_FALLBACK_URL = "/legal#privacy";
+
+/** Where "Read the member notice" goes, and its words. */
+export function noticeLink(url: string | null | undefined): { href: string; label: string } {
+  const given = (url ?? "").trim();
+  // Only a site path or an https page is a link (never javascript:, data: or a protocol-relative host).
+  const u = /^(\/(?![/\\])|https:\/\/)/.test(given) ? given : NOTICE_URL;
+  const missing = !MEMBER_NOTICE_LIVE && u.split(/[?#]/)[0].replace(/\/+$/, "").endsWith("/legal/member-notice");
+  return missing ? { href: NOTICE_FALLBACK_URL, label: "Read how Zinwe handles your data" } : { href: u, label: "Read the member notice" };
+}
 
 const str = (v: unknown): string => (typeof v === "string" ? v : v === null || v === undefined ? "" : String(v));
 

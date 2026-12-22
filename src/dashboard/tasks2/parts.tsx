@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { TaskSource } from "../../lib/api/taskCreateBody";
 import { avStyle } from "./actions";
 import { personIn, type Directory } from "./engine";
+import type { SayOpts } from "./sheetModel";
 
 /** The panel tabs, and the inline cards inside "What's happening". */
 export type PanelTab = "overview" | "chat" | "activity";
@@ -12,8 +13,8 @@ export interface OpenOpts {
   /** Open straight into the edit form (the old thread's Edit button). */
   edit?: boolean;
 }
-/** Toast: a short line, optionally with Undo. */
-export type Say = (text: string, undo?: () => void) => void;
+/** Toast: a short line, optionally with Undo (`opts.day`: a Day board action, the 3 s "Approved · Undo", L77). */
+export type Say = (text: string, undo?: () => void, opts?: SayOpts) => void;
 
 /** What a new task starts with (TaskForm / QuickAdd "Open full form" / Duplicate / Chat). Member ids, not keys. */
 export interface TaskPrefill {

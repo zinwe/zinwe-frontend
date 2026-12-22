@@ -1,6 +1,11 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { applyAppVersion } from './build/appVersion.ts'
 import { seoPages } from './build/seoPages.ts'
+
+// L77: VITE_APP_VERSION = package.json's version (src/lib/appVersion.ts). Vite reads VITE_* from process.env after
+// this file runs, so the value reaches import.meta.env in dev, preview and build.
+applyAppVersion(process.env, new URL('./package.json', import.meta.url))
 
 // The Django backend runs on 127.0.0.1:8000 during development. Requests to
 // /api/* are proxied there, so the browser only ever talks to the Vite origin
