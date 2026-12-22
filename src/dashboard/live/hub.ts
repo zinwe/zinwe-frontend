@@ -7,10 +7,13 @@
  *   - `useTypingLine(room)`                      "Priya is typing…" text for a room
  *   - `useTypingSender(room, hasText)`           tells the others the owner is typing (4 s refresh, `off` on send)
  *   - `useReconnecting()`                        the "Reconnecting…" bar
+ * Rate rules (wave 7): a reload runs at most once a second per hook (leading + trailing, throttle.ts); a (re)connect
+ * staggers its reloads, skips hooks that just loaded and skips the tab's first `synced`; the hub hands screens a narrow
+ * `{stretchPolls, reconnecting}` view, so a heartbeat or an event never re-renders the dashboard.
  * An old backend without `/api/live/` never gets past `off`: nothing here changes, polls keep today's rate (§7.3).
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { attachPageSignals, createBrowserLiveClient, pollIntervalMs } from "../../lib/live/index.ts";
+import { attachPageSignals, createBrowserLiveClient, STRETCHED_POLL_MS } from "../../lib/live/index.ts";
 import type { LiveClient, LiveNote, LiveStatus } from "../../lib/live/index.ts";
 import { getToken } from "../../lib/session";
 import {
@@ -28,18 +31,30 @@ import {
   type TypingSent,
   type TypingState,
 } from "./topics.ts";
+import { createThrottle, RELOAD_GAP_MS, reloadVerdict, staggerMs, stretchedMs } from "./throttle.ts";
+
+export { FEED_STRETCH_MS } from "./throttle.ts";
 
 type NoteListener = (note: LiveNote) => void;
 
 const IDLE_STATUS: LiveStatus = { phase: "idle", transport: "rest", stretchPolls: false, subject: null, cursor: null, reason: null };
+
 
 let client: LiveClient | null = null;
 let detachSignals: (() => void) | null = null;
 let offNotes: (() => void) | null = null;
 let offStatus: (() => void) | null = null;
 let users = 0;
-let status: LiveStatus = IDLE_STATUS;
 let everSynced = false;
+let syncedCount = 0;
+
+/** What screens read: only the two things that change what they do. A new object only when one of them changes. */
+export interface LiveView {
+  stretchPolls: boolean;
+  reconnecting: boolean;
+}
+const IDLE_VIEW: LiveView = { stretchPolls: false, reconnecting: false };
+let view: LiveView = IDLE_VIEW;
 const noteListeners = new Set<NoteListener>();
 const statusListeners = new Set<() => void>();
 
@@ -70,6 +85,7 @@ function armTypingTimer(): void {
 }
 
 function onNote(note: LiveNote): void {
+  if (note.kind === "synced") syncedCount++;
   if (note.kind === "typing") {
     typing = typingApply(typing, { room: note.room, by: note.by, state: note.state, expiresIn: note.expiresIn }, Date.now());
     emitTyping();
@@ -86,8 +102,11 @@ function onNote(note: LiveNote): void {
 }
 
 function setStatus(next: LiveStatus): void {
-  status = next;
   if (next.phase === "synced") everSynced = true;
+  const stretchPolls = next.stretchPolls;
+  const reconnecting = showReconnecting(next, everSynced);
+  if (stretchPolls === view.stretchPolls && reconnecting === view.reconnecting) return;
+  view = { stretchPolls, reconnecting };
   for (const l of [...statusListeners]) l();
 }
 
@@ -121,6 +140,7 @@ export function startLive(): () => void {
     client = null;
     detachSignals = offNotes = offStatus = null;
     everSynced = false;
+    syncedCount = 0;
     typing = EMPTY_TYPING;
     window.clearTimeout(typingTimer);
     setStatus(IDLE_STATUS);
@@ -135,15 +155,39 @@ export function subscribeNotes(listener: NoteListener): () => void {
   };
 }
 
-/** Call `fn` when an event touches one of `topics`, or when the channel (re)synced or asked for a reload. */
+/**
+ * Call `fn` when an event touches one of `topics`. A `synced` / `reload` note calls it only when this subscriber may
+ * have missed something (`reloadVerdict`), after a random delay so a reconnect does not fire every reload at once.
+ */
 export function subscribeTopics(topics: readonly string[], fn: () => void): () => void {
-  return subscribeNotes((note) => {
+  let lastRun = Date.now();
+  let stagger: number | undefined;
+  const run = () => {
+    lastRun = Date.now();
+    fn();
+  };
+  const off = subscribeNotes((note) => {
     if (note.kind === "event") {
-      if (touches(topics, topicsOf(note.event.type, note.event.data))) fn();
+      if (touches(topics, topicsOf(note.event.type, note.event.data))) run();
     } else if (note.kind === "synced" || note.kind === "reload") {
-      fn();
+      if (stagger !== undefined) return; // one booked already
+      const verdict = reloadVerdict(
+        note.kind === "synced" ? { kind: "synced", replayed: note.replayed } : { kind: "reload", reason: note.reason },
+        { watched: topics, sinceRunMs: Date.now() - lastRun, firstSynced: syncedCount <= 1 },
+      );
+      if (verdict === "stagger") {
+        stagger = window.setTimeout(() => {
+          stagger = undefined;
+          run();
+        }, staggerMs(Math.random()));
+      }
     }
   });
+  return () => {
+    off();
+    window.clearTimeout(stagger);
+    stagger = undefined;
+  };
 }
 
 function subscribeStatus(fn: () => void): () => void {
@@ -153,14 +197,14 @@ function subscribeStatus(fn: () => void): () => void {
   };
 }
 
-export function useLiveStatus(): LiveStatus {
-  return useSyncExternalStore(subscribeStatus, () => status, () => IDLE_STATUS);
+/** The narrow live view (stretch / reconnecting). Its identity changes only when one of those two does. */
+export function useLiveStatus(): LiveView {
+  return useSyncExternalStore(subscribeStatus, () => view, () => IDLE_VIEW);
 }
 
 /** True while the channel worked in this tab and is down past the grace: the "Reconnecting…" bar. */
 export function useReconnecting(): boolean {
-  const s = useLiveStatus();
-  return showReconnecting(s, everSynced);
+  return useLiveStatus().reconnecting;
 }
 
 /**
@@ -168,13 +212,20 @@ export function useReconnecting(): boolean {
  * whenever an event touches one of `topics`. With `topics` null it only runs the plain interval, unstretched.
  * Events that arrive while the tab is hidden run `reload` once when it is visible again (today's polls pause there).
  */
-export function useLiveRefresh(reload: () => void, todayMs: number, topics: readonly string[] | null, enabled = true): void {
+export function useLiveRefresh(
+  reload: () => void,
+  todayMs: number,
+  topics: readonly string[] | null,
+  enabled = true,
+  /** Longest poll while live is healthy: default 5 min, `false` keeps `todayMs` (data no event carries, e.g. PC presence). */
+  stretch: number | false = STRETCHED_POLL_MS,
+): void {
   const ref = useRef(reload);
   useEffect(() => {
     ref.current = reload;
   }, [reload]);
   const s = useLiveStatus();
-  const ms = todayMs > 0 ? (topics ? pollIntervalMs(todayMs, s) : todayMs) : 0;
+  const ms = todayMs > 0 ? (topics ? stretchedMs(todayMs, s, stretch) : todayMs) : 0;
 
   useEffect(() => {
     if (!enabled || ms <= 0) return;
@@ -188,18 +239,14 @@ export function useLiveRefresh(reload: () => void, todayMs: number, topics: read
   useEffect(() => {
     if (!enabled || !key) return;
     const watched = key.split("|");
-    let timer: number | undefined;
     let dirty = false;
+    const gate = createThrottle(() => ref.current(), RELOAD_GAP_MS);
     const fire = () => {
       if (document.visibilityState !== "visible") {
         dirty = true;
         return;
       }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        ref.current();
-      }, 150);
+      gate.call();
     };
     const off = subscribeTopics(watched, fire);
     const onVisible = () => {
@@ -212,7 +259,7 @@ export function useLiveRefresh(reload: () => void, todayMs: number, topics: read
     return () => {
       off();
       document.removeEventListener("visibilitychange", onVisible);
-      window.clearTimeout(timer);
+      gate.cancel();
     };
   }, [enabled, key]);
 }

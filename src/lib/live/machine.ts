@@ -432,7 +432,7 @@ const AUTH_CODES: ReadonlySet<string> = new Set(["app_access_off", "member_inact
 /**
  * One rule for a refused ticket call and a refused config recheck (they carry the same auth, §3.1):
  * 401 or 403 + session code → signed out; 403 `consent_required` → terms screen; 426 → update screen;
- * any other 403 → off (REST polling, recheck). `true` = handled; `false` = not a refusal (network, 5xx, 429 …).
+ * any other 403, and 404 / 405 (old backend) → off (REST polling, recheck). `true` = handled; `false` = not a refusal (network, 5xx, 429 …).
  */
 function refused(d: Draft, status: number, body: unknown): boolean {
   const code = bodyCode(body);
@@ -446,6 +446,12 @@ function refused(d: Draft, status: number, body: unknown): boolean {
   }
   if (status === 403) {
     goOff(d, code ?? "live_off", RECHECK_MS);
+    return true;
+  }
+  // F2/F10 fix 5: an old backend has no `/api/live/` at all. 404 / 405 is "this server does not do live": off + the
+  // 15-min recheck, not a retry every 30 s forever.
+  if (status === 404 || status === 405) {
+    goOff(d, "live_missing", RECHECK_MS);
     return true;
   }
   if (status === 426) {

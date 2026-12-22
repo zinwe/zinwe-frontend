@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { usePageMeta } from "../../hooks/usePageMeta";
 import {
   errorMessage,
@@ -26,6 +26,7 @@ import { applyPatch, halfHours, quietPatch, quietSummary, QUIET_CHOICES, withCur
 import { SAMPLES_ON } from "../fixtures";
 import { getNotifyExtras, saveNotifyExtras, type NotifyExtras } from "../fixtures/settings";
 import { ErrorBlock, Sk } from "../ui/States";
+import { loadWorkHours } from "../rules/rulesData";
 import { useResource } from "../useResource";
 
 /** The two alert switches on the board, as the account's one alert level (server: notifications/settings/). */
@@ -88,6 +89,10 @@ export default function NotificationsPage(): ReactElement {
   const [pushSaved, setPushSaved] = useState<PushSettings | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
   const phone = pushSaved ?? push.data;
+  // The company's work hours, for the quiet-hours sentence (Rules owns them). Not loaded or refused: the short sentence.
+  const loadHours = useCallback((signal: AbortSignal) => loadWorkHours("company", null, signal).catch(() => null), []);
+  const hours = useResource(loadHours);
+  const saveSeq = useRef(0);
 
   // The banner can turn them on while this page is open.
   useEffect(() => {
@@ -108,6 +113,7 @@ export default function NotificationsPage(): ReactElement {
   }, []);
 
   const current = saved ?? prefs.data;
+  const say = quietSummary(phone?.quiet ?? { mode: "off", start: "", end: "" }, hours.data?.effective ?? null, current ? needsOn(current.alerts) : true);
 
   const save = async (patch: Partial<NotificationPrefs>) => {
     if (!current) return;
@@ -123,13 +129,20 @@ export default function NotificationsPage(): ReactElement {
 
   const savePhone = async (patch: Parameters<typeof applyPatch>[1]) => {
     if (!phone) return;
+    const mine = ++saveSeq.current;
     setPushError(null);
-    setPushSaved(applyPatch(phone, patch)); // show it at once; roll back on failure
+    setPushSaved(applyPatch(phone, patch)); // show it at once; on failure ask the server what it holds
     try {
-      setPushSaved(await savePushSettings(patch));
+      const answer = await savePushSettings(patch);
+      if (mine === saveSeq.current) setPushSaved(answer);
     } catch (err) {
-      setPushSaved(phone);
+      if (mine !== saveSeq.current) return; // a later save is in charge of the screen now
       setPushError(errorMessage(err));
+      try {
+        setPushSaved(await getPushSettings());
+      } catch {
+        setPushSaved(phone); // the server cannot be asked: the state from before this change
+      }
     }
   };
 
@@ -353,7 +366,7 @@ export default function NotificationsPage(): ReactElement {
                       <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" />
                     </svg>
                     <span>
-                      {quietSummary(phone.quiet).text} <b>Needs you alerts still ring.</b>
+                      {say.text} {say.rings ? <b>Needs you alerts still ring.</b> : null}
                     </span>
                   </div>
                 )}

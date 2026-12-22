@@ -35,6 +35,8 @@ interface Options {
    * `pollMs` stretches to a 5 min safety poll; when it is down or off, `pollMs` is today's rate again.
    */
   live?: readonly string[];
+  /** Longest poll while live is healthy (default 5 min); `false` = never stretch (data no event carries, like PC presence). */
+  stretch?: number | false;
 }
 
 /**
@@ -43,7 +45,7 @@ interface Options {
  */
 export function useResource<T>(
   load: (signal: AbortSignal) => Promise<T>,
-  { pollMs, resetKey, live }: Options = {},
+  { pollMs, resetKey, live, stretch }: Options = {},
 ): Resource<T> {
   const [state, setState] = useState<State<T>>({ data: undefined, error: undefined, pending: true });
   const [tick, setTick] = useState(0);
@@ -70,7 +72,7 @@ export function useResource<T>(
   }, [load, tick, resetKey]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  useLiveRefresh(reload, pollMs ?? 0, live ?? null);
+  useLiveRefresh(reload, pollMs ?? 0, live ?? null, true, stretch);
   const setData = useCallback((data: T) => setState({ data, error: undefined, pending: false }), []);
 
   return { ...state, reload, setData };

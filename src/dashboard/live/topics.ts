@@ -252,3 +252,11 @@ const RETRYING = new Set(["ticketing", "connecting", "waiting", "polling"]);
 export function showReconnecting(status: BannerStatus, everSynced: boolean): boolean {
   return everSynced && !status.stretchPolls && RETRYING.has(status.phase);
 }
+
+/**
+ * Several "Reconnecting…" bars can be mounted at once (the Chat page and up to 3 docked windows); the person is told
+ * once. The Chat page's bar (`main`) wins, else the one mounted first. Returns its id (null when none is mounted).
+ */
+export function visibleBarId(list: ReadonlyArray<{ id: string; main: boolean }>): string | null {
+  return (list.find((b) => b.main) ?? list[0])?.id ?? null;
+}

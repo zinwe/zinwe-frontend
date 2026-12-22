@@ -197,7 +197,10 @@ export function TaggedComposer({
     if (!deliveryPicked) setDelivery(deliveryFor(next));
   };
   const [text, setText] = useState(startTag ? startTag.draft(first, ctx) : (initialText ?? ""));
-  useTypingSender(adminRoom(person.id), text);
+  // §3.9: `typing on` goes out at the first keystroke, not for a draft that was only filled in (an alert's draft, a tag's
+  // text). Filling the box or clearing it resets; a key press arms it.
+  const [keyed, setKeyed] = useState(false);
+  useTypingSender(adminRoom(person.id), keyed ? text : "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -224,6 +227,7 @@ export function TaggedComposer({
     setTag(next);
     setUrgency(next.urgency);
     setText(next.draft(first, ctx));
+    setKeyed(false);
     setNotice(null);
     textRef.current?.focus();
   };
@@ -259,6 +263,7 @@ export function TaggedComposer({
     if (!sent) return;
     sentNotice();
     setText("");
+    setKeyed(false);
     setTag(null);
     onSent(delivery);
   };
@@ -288,6 +293,7 @@ export function TaggedComposer({
       }
       sentNotice();
       setText("");
+      setKeyed(false);
       setTag(null);
       onSent(delivery);
     } catch (err) {
@@ -319,6 +325,7 @@ export function TaggedComposer({
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            setKeyed(true);
             setNotice(null);
           }}
           onKeyDown={(e) => {

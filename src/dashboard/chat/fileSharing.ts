@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChatSettings } from "../../lib/api";
 import { DEFAULT_FILE_MAX_MB, planMaxBytes } from "../../lib/chatFileModel";
+import { subscribeTopics } from "../live/hub";
+import { TOPIC_SETTINGS } from "../live/topics";
 import { loadChatSettings } from "./groupsSource";
 
 /**
@@ -47,8 +49,8 @@ export function rememberSharingOff(): void {
   set(false);
 }
 
-function refresh(): void {
-  if (inflight || Date.now() - loadedAt < FRESH_MS) return;
+function refresh(force = false): void {
+  if (inflight || (!force && Date.now() - loadedAt < FRESH_MS)) return;
   inflight = loadChatSettings()
     .then(rememberChatSettings)
     .catch(() => {
@@ -69,8 +71,13 @@ function subscribe(fn: () => void): () => void {
 export function useFileSharing(): boolean {
   useEffect(() => {
     refresh();
-    const id = window.setInterval(refresh, FRESH_MS);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => refresh(), FRESH_MS);
+    // CHAT-02: the owner's chat switches changed (`chat.settings`): read them now, not within 5 min.
+    const off = subscribeTopics([TOPIC_SETTINGS], () => refresh(true));
+    return () => {
+      window.clearInterval(id);
+      off();
+    };
   }, []);
   return useSyncExternalStore(
     subscribe,

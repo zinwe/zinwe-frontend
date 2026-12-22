@@ -270,7 +270,9 @@ export default function AppLayout(): ReactElement {
   // The team, with unread replies, for the Chat badge (non-critical: failures just hide it) and the Chat page's tiles:
   // one list, so the two can't disagree. Quicker on the Chat page. The person the owner is reading counts as read.
   const loadMembers = useCallback((signal: AbortSignal) => listMembers(signal), []);
-  const members = useResource(loadMembers, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000, live: [TOPIC_LIST] });
+  // The list carries PC presence (`device.is_online`: the dots, the "Sent" wording), which no event announces, so this
+  // poll keeps today's rate; chat events still reload it at once.
+  const members = useResource(loadMembers, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000, live: [TOPIC_LIST], stretch: false });
   const [openChat, setOpenChat] = useState<number | null>(null);
   const team = useMemo(() => (openChat === null ? members.data : members.data?.map((m) => (m.id === openChat ? { ...m, unread: 0 } : m))), [members.data, openChat]);
   const unread = (team ?? []).reduce((sum, m) => sum + (m.is_active ? (m.unread ?? 0) : 0), 0);

@@ -18,7 +18,7 @@ import { alertLabel, isConfirmation, isHandled, severityOf } from "../features/e
 import { repeatLabel, type Decision } from "../features/requests";
 import { useNow } from "../time";
 import { groupChatItems } from "./bellGroups";
-import { useLiveRefresh } from "../live/hub";
+import { FEED_STRETCH_MS, useLiveRefresh } from "../live/hub";
 import { TOPIC_FEED } from "../live/topics";
 
 /**
@@ -364,8 +364,8 @@ export function useBellFeed({ userId, members, announcements, chat, work, decide
   );
 
   const reload = useCallback(() => setRound((r) => r + 1), []);
-  // CHAT-02: refresh on `feed.changed` and the events that add bell items; the minute poll stretches to 5 min while live is healthy.
-  useLiveRefresh(reload, POLL_MS, [TOPIC_FEED], !!userId);
+  // CHAT-02: refresh on `feed.changed` and the events that add bell items; the minute poll stretches only to 2 min (some bell items have no event).
+  useLiveRefresh(reload, POLL_MS, [TOPIC_FEED], !!userId, FEED_STRETCH_MS);
   const unread = items ? items.filter((i) => !i.read).length : 0;
   return useMemo(() => ({ items, unread, failed, markRead, reload }), [items, unread, failed, markRead, reload]);
 }

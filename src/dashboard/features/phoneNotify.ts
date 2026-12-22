@@ -39,14 +39,34 @@ export const QUIET_CHOICES: ReadonlyArray<{ value: QuietMode; label: string }> =
   { value: "custom", label: "Custom times" },
 ];
 
+const DAY_NAMES = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"] as const;
+
+/** The company's work hours as the sentence needs them (`days` is Mon..Sun as "1111110"). */
+export interface QuietHours {
+  days: string;
+  start: string;
+  end: string;
+}
+
+/** "Sundays" / "Saturdays and Sundays" / "Fridays, Saturdays and Sundays": the days that are not working days; "" for none. */
+export function daysOffText(days: string): string {
+  const off = DAY_NAMES.filter((_, i) => days[i] === "0");
+  if (off.length === 0 || off.length === 7) return "";
+  return off.length === 1 ? off[0] : `${off.slice(0, -1).join(", ")} and ${off[off.length - 1]}`;
+}
+
 /**
- * The sentence under the quiet hours control (board `quietSay`). `rings` is true when the page adds the bold
- * "Needs you alerts still ring." after it (quiet hours are on), false for the plain "Off." line.
+ * The sentence under the quiet hours control (board `quietSay`). Work hours mode names the real hours, as the board
+ * does: "Quiet outside your work hours: before 9:00 AM, after 6:00 PM, and on Sundays." (`hours` not loaded yet: the
+ * short form). `rings` is true when the page adds the bold "Needs you alerts still ring." after it: quiet hours are on
+ * and the Needs you alerts switch is on (`needsAlerts`, default true).
  */
-export function quietSummary(quiet: PushSettings["quiet"]): { text: string; rings: boolean } {
+export function quietSummary(quiet: PushSettings["quiet"], hours: QuietHours | null = null, needsAlerts = true): { text: string; rings: boolean } {
   if (quiet.mode === "off") return { text: "Off. Your phone rings for everything that is switched on above.", rings: false };
-  if (quiet.mode === "custom") return { text: `Quiet from ${clock12(quiet.start)} to ${clock12(quiet.end)}, every day.`, rings: true };
-  return { text: "Quiet outside your work hours (set in Rules), and on days off.", rings: true };
+  if (quiet.mode === "custom") return { text: `Quiet from ${clock12(quiet.start)} to ${clock12(quiet.end)}, every day.`, rings: needsAlerts };
+  if (!hours || !HHMM.test(hours.start) || !HHMM.test(hours.end)) return { text: "Quiet outside your work hours, and on days off.", rings: needsAlerts };
+  const off = daysOffText(hours.days);
+  return { text: `Quiet outside your work hours: before ${clock12(hours.start)}, after ${clock12(hours.end)}${off ? `, and on ${off}` : ""}.`, rings: needsAlerts };
 }
 
 /**

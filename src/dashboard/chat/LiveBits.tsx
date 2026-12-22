@@ -1,5 +1,6 @@
-import type { ReactElement } from "react";
+import { useEffect, useId, useSyncExternalStore, type ReactElement } from "react";
 import { useReconnecting, useTypingLine } from "../live/hub";
+import { visibleBarId } from "../live/topics";
 
 /**
  * CHAT-02 (boards DashChat `.z7-typing`, DashPhoneChat): "Priya is typing…" under the thread, three dots and a polite
@@ -21,12 +22,40 @@ export function TypingLine({ room }: { room: string | null }): ReactElement | nu
 }
 
 /**
+ * Several bars can be mounted at once (the Chat page and up to 3 docked windows), but the person needs to be told once:
+ * only one shows. The Chat page's bar (`main`) wins; among docked windows the one mounted first.
+ */
+const bars: Array<{ id: string; main: boolean }> = [];
+const barListeners = new Set<() => void>();
+let barTick = 0;
+function barsChanged(): void {
+  barTick++;
+  for (const l of [...barListeners]) l();
+}
+function subscribeBars(fn: () => void): () => void {
+  barListeners.add(fn);
+  return () => {
+    barListeners.delete(fn);
+  };
+}
+/**
  * The "Reconnecting…" bar (board DashChat `.z7-conn`): the live channel worked and is down past the grace. The thread
  * keeps working, polls are back at today's rate.
  */
-export function ReconnectingBar(): ReactElement | null {
+export function ReconnectingBar({ main = false }: { main?: boolean }): ReactElement | null {
   const down = useReconnecting();
-  if (!down) return null;
+  const id = useId();
+  useEffect(() => {
+    bars.push({ id, main });
+    barsChanged();
+    return () => {
+      const at = bars.findIndex((b) => b.id === id);
+      if (at >= 0) bars.splice(at, 1);
+      barsChanged();
+    };
+  }, [id, main]);
+  useSyncExternalStore(subscribeBars, () => barTick, () => 0);
+  if (!down || visibleBarId(bars) !== id) return null;
   return (
     <div className="z7-conn" role="status">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

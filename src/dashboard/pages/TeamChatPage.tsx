@@ -40,8 +40,8 @@ import { useTasks } from "../tasks/useTasks";
 import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
 import { clockTime } from "../ui/time";
-import { useLiveRefresh } from "../live/hub";
-import { adminRoom, adminTopic, groupRoom, groupTopic } from "../live/topics";
+import { subscribeNotes, useLiveRefresh } from "../live/hub";
+import { adminRoom, adminTopic, deletedAdminLine, groupRoom, groupTopic } from "../live/topics";
 import { ReconnectingBar, TypingLine } from "../chat/LiveBits";
 import { useResource } from "../useResource";
 import "../../styles/dash13/tasks.css";
@@ -283,6 +283,16 @@ function ChatPageContent(): ReactElement {
   const [pin, setPin] = useState(0);
   const [outbox, setOutbox] = useState<Message[]>([]);
   const [groupOutbox, setGroupOutbox] = useState<ChatMessage[]>([]);
+  // C45: a hard-deleted admin line (the card of an undone approve) also leaves a just-sent copy kept in the outbox.
+  useEffect(
+    () =>
+      subscribeNotes((note) => {
+        if (note.kind !== "event") return;
+        const gone = deletedAdminLine(note.event.type, note.event.data);
+        if (gone) setOutbox((o) => (o.some((m) => m.id === gone.messageId) ? o.filter((m) => m.id !== gone.messageId) : o));
+      }),
+    [],
+  );
   const flashTimer = useRef<number | undefined>(undefined);
   useEffect(
     () => () => {
@@ -376,7 +386,7 @@ function ChatPageContent(): ReactElement {
   const refreshThread = useCallback(() => setThreadKey((k) => k + 1), [setThreadKey]);
   const liveTopic = selectedGroup ? groupTopic(selectedGroup.id) : selected ? adminTopic(selected.memberId) : null;
   const liveRoom = selectedGroup ? groupRoom(selectedGroup.id) : selected ? adminRoom(selected.memberId) : null;
-  useLiveRefresh(refreshThread, CHAT_POLL_MS, liveTopic ? [liveTopic] : [], true);
+  useLiveRefresh(refreshThread, CHAT_POLL_MS, liveTopic ? [liveTopic] : null, true);
 
   // Arriving: the shell's lists may be up to a minute old.
   useEffect(() => {
@@ -1058,7 +1068,7 @@ function ChatPageContent(): ReactElement {
                 </button>
               ) : null}
 
-              <ReconnectingBar />
+              <ReconnectingBar main />
               {isReports ? (
                 <ReportsPane
                   reports={reportList}

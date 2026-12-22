@@ -23,6 +23,7 @@ import {
   taskTopic,
   topicsOf,
   touches,
+  visibleBarId,
   TOPIC_FEED,
   TOPIC_LIST,
   TOPIC_PREFS,
@@ -36,7 +37,8 @@ import {
   typingText,
   TYPING_REFRESH_MS,
 } from "../src/dashboard/live/topics.ts";
-import { applyPatch, clock12, halfHours, quietPatch, quietSummary, QUIET_CHOICES, withCurrent } from "../src/dashboard/features/phoneNotify.ts";
+import { createThrottle, FEED_STRETCH_MS, RELOAD_GAP_MS, RELOAD_JITTER_MS, reloadVerdict, SETTLE_MS, staggerMs, stretchedMs, type Clock } from "../src/dashboard/live/throttle.ts";
+import { applyPatch, clock12, daysOffText, halfHours, quietPatch, quietSummary, QUIET_CHOICES, withCurrent } from "../src/dashboard/features/phoneNotify.ts";
 import type { PushSettings } from "../src/lib/api/push.ts";
 
 // ---------- events → topics ----------
@@ -347,4 +349,162 @@ test("phone: applyPatch shows a change before the server answers and never drops
   assert.equal(applyPatch(BASE, { preview: false }).preview, false);
   assert.deepEqual(applyPatch(BASE, {}), BASE);
   assert.equal(BASE.quiet.mode, "off", "the old object is not changed");
+});
+
+
+// ---------- wave 7 (F2/F10 fixer) ----------
+
+/** A fake clock: timers run when `advance` passes them. */
+function fakeClock(): Clock & { advance: (ms: number) => void; time: () => number } {
+  let t = 1_000_000;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    now: () => t,
+    time: () => t,
+    setTimer: (fn, ms) => {
+      const id = nextId++;
+      timers.set(id, { at: t + ms, fn });
+      return id;
+    },
+    clearTimer: (h) => void timers.delete(h as number),
+    advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        t = due[1].at;
+        timers.delete(due[0]);
+        due[1].fn();
+      }
+      t = end;
+    },
+  };
+}
+
+test("throttle: the first call runs at once, a burst collapses into one trailing run a gap later", () => {
+  const clock = fakeClock();
+  let runs = 0;
+  const th = createThrottle(() => runs++, RELOAD_GAP_MS, clock);
+  th.call();
+  assert.equal(runs, 1, "leading");
+  for (let i = 0; i < 50; i++) {
+    clock.advance(20); // an event every 20 ms for a second: the old 150 ms debounce would never fire
+    th.call();
+  }
+  assert.ok(runs >= 2 && runs <= 3, `leading + about one a second, not 50, got ${runs}`);
+  clock.advance(RELOAD_GAP_MS);
+  const settled = runs;
+  assert.ok(settled >= 2 && settled <= 3, "the burst's trailing run happened, nothing starved");
+  clock.advance(10_000);
+  assert.equal(runs, settled, "no extra runs once the burst ends");
+});
+
+test("throttle: an event storm of 10 per second runs about once a second, never 6 a second", () => {
+  const clock = fakeClock();
+  let runs = 0;
+  const th = createThrottle(() => runs++, RELOAD_GAP_MS, clock);
+  for (let i = 0; i < 100; i++) {
+    th.call();
+    clock.advance(100); // 10 s at 10 events/s
+  }
+  clock.advance(RELOAD_GAP_MS);
+  assert.ok(runs >= 9 && runs <= 12, `about one a second, got ${runs}`);
+});
+
+test("throttle: a single event after a quiet spell is not delayed; cancel drops the booked run", () => {
+  const clock = fakeClock();
+  let runs = 0;
+  const th = createThrottle(() => runs++, RELOAD_GAP_MS, clock);
+  th.call();
+  clock.advance(5000);
+  th.call();
+  assert.equal(runs, 2, "no wait after a quiet spell");
+  th.call();
+  th.cancel();
+  clock.advance(5000);
+  assert.equal(runs, 2, "cancelled");
+});
+
+test("reconnect: a hook that just loaded is skipped for synced and reload; the tab's first synced is skipped", () => {
+  const watched = [TOPIC_LIST];
+  assert.equal(reloadVerdict({ kind: "synced", replayed: 0 }, { watched, sinceRunMs: 500, firstSynced: false }), "skip");
+  assert.equal(reloadVerdict({ kind: "reload", reason: "fresh" }, { watched, sinceRunMs: SETTLE_MS - 1, firstSynced: true }), "skip");
+  assert.equal(reloadVerdict({ kind: "synced", replayed: 0 }, { watched, sinceRunMs: 60_000, firstSynced: true }), "skip", "first synced of the tab");
+});
+
+test("reconnect: after a real drop only the count-bearing hooks reload on synced; a resync reloads everything that did not just run", () => {
+  const old = SETTLE_MS + 1;
+  for (const topic of [TOPIC_LIST, TOPIC_TASKS, TOPIC_FEED]) {
+    assert.equal(reloadVerdict({ kind: "synced", replayed: 3 }, { watched: [topic], sinceRunMs: old, firstSynced: false }), "stagger", topic);
+  }
+  assert.equal(reloadVerdict({ kind: "synced", replayed: 3 }, { watched: [adminTopic(1)], sinceRunMs: old, firstSynced: false }), "skip", "a thread was reloaded by its replayed events");
+  assert.equal(reloadVerdict({ kind: "reload", reason: "cursor_too_old" }, { watched: [adminTopic(1)], sinceRunMs: old, firstSynced: false }), "stagger");
+});
+
+test("reconnect: stagger spreads reloads over the jitter window and never exceeds it", () => {
+  assert.equal(staggerMs(0), 0);
+  assert.ok(staggerMs(0.5) > 0 && staggerMs(0.5) < RELOAD_JITTER_MS);
+  assert.ok(staggerMs(1) <= RELOAD_JITTER_MS);
+  assert.equal(staggerMs(-3), 0);
+});
+
+test("stretch: the shell poll caps (bell 2 min), `false` keeps today's rate (PC presence), unhealthy goes back", () => {
+  assert.equal(stretchedMs(60_000, { stretchPolls: true }), STRETCHED_POLL_MS);
+  assert.equal(stretchedMs(60_000, { stretchPolls: true }, FEED_STRETCH_MS), FEED_STRETCH_MS);
+  assert.equal(stretchedMs(30_000, { stretchPolls: true }, FEED_STRETCH_MS), FEED_STRETCH_MS);
+  assert.equal(stretchedMs(60_000, { stretchPolls: true }, false), 60_000, "members list: presence has no event");
+  assert.equal(stretchedMs(15_000, { stretchPolls: false }, FEED_STRETCH_MS), 15_000);
+  assert.equal(stretchedMs(60_000, { stretchPolls: true }, 10 * 60_000), STRETCHED_POLL_MS, "never above the 5 min safety poll");
+  assert.ok(FEED_STRETCH_MS < STRETCHED_POLL_MS);
+});
+
+test("typing sender with an empty text sends nothing: a prefilled draft is not typing", () => {
+  // The composer passes "" until the first key press, so the pure step sees `has = false` and sends no `on`.
+  assert.deepEqual(typingStep(NOT_TYPING, adminRoom(4), false, 1000).ops, []);
+  const first = typingStep(NOT_TYPING, adminRoom(4), true, 1000);
+  assert.deepEqual(first.ops, [{ room: "a4", state: "on" }]);
+});
+
+test("bars: one Reconnecting bar shows: the Chat page's, else the first docked window", () => {
+  assert.equal(visibleBarId([]), null);
+  assert.equal(visibleBarId([{ id: "w1", main: false }, { id: "w2", main: false }]), "w1");
+  assert.equal(visibleBarId([{ id: "w1", main: false }, { id: "page", main: true }, { id: "w2", main: false }]), "page");
+});
+
+test("quiet sentence names the real hours and days off, as the board does", () => {
+  const work = { mode: "work_hours", start: "20:00", end: "08:00" } as const;
+  assert.deepEqual(quietSummary(work, { days: "1111110", start: "09:00", end: "18:00" }), {
+    text: "Quiet outside your work hours: before 9:00 AM, after 6:00 PM, and on Sundays.",
+    rings: true,
+  });
+  assert.equal(quietSummary(work, { days: "1111100", start: "10:00", end: "19:00" }).text, "Quiet outside your work hours: before 10:00 AM, after 7:00 PM, and on Saturdays and Sundays.");
+  assert.equal(quietSummary(work, { days: "1111111", start: "09:00", end: "18:00" }).text, "Quiet outside your work hours: before 9:00 AM, after 6:00 PM.");
+  assert.equal(quietSummary(work, null).text, "Quiet outside your work hours, and on days off.");
+  assert.equal(quietSummary(work, { days: "1111110", start: "bad", end: "18:00" }).text, "Quiet outside your work hours, and on days off.");
+  assert.equal(daysOffText("0111110"), "Mondays and Sundays");
+  assert.equal(daysOffText("1110011"), "Thursdays and Fridays");
+  assert.equal(daysOffText("0000000"), "");
+});
+
+test("quiet sentence: 'Needs you alerts still ring' only while that switch is on", () => {
+  const custom = { mode: "custom", start: "20:00", end: "08:00" } as const;
+  assert.equal(quietSummary(custom, null, true).rings, true);
+  assert.equal(quietSummary(custom, null, false).rings, false);
+  assert.equal(quietSummary({ mode: "work_hours", start: "", end: "" }, null, false).rings, false);
+});
+
+// An old backend: POST /api/live/ticket/ answers 404 (or 405). That is "no live here": off, one recheck in 15 min.
+test("client: ticket 404 / 405 (old backend) → off with the 15-min recheck, not a retry loop", async () => {
+  for (const status of [404, 405]) {
+    const { server, client } = wire();
+    server.ticketQueue.push({ ok: false, status, body: { detail: "Not found." } });
+    client.start();
+    await settle(200);
+    assert.equal(client.status.phase, "off", String(status));
+    assert.equal(client.status.transport, "rest");
+    assert.equal(client.status.stretchPolls, false, "polls keep today's rate");
+    assert.equal(server.ticketCalls, 1, "one ticket call, not one every 30 s");
+    client.stop();
+  }
 });

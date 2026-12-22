@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getOwnerFeed } from "../../lib/api";
-import { pollIntervalMs } from "../../lib/live/index.ts";
 import { subscribeTopics, useLiveStatus } from "../live/hub";
+import { createThrottle, FEED_STRETCH_MS, RELOAD_GAP_MS, stretchedMs } from "../live/throttle";
 import { TOPIC_FEED } from "../live/topics";
 import { browserNotifyOn, browserNotifySwitchedOff, NOTIFY_SWITCH_EVENT, showNotification, startBrowserNotify } from "./browserNotify";
 
@@ -37,18 +37,27 @@ export function useOwnerNotifications(enabled: boolean): void {
     return () => navigator.serviceWorker.removeEventListener("message", fromWorker);
   }, [enabled, navigate]);
 
-  // CHAT-02: `feed.changed` (and the events that add feed items) fetch at once; the 30 s poll stretches to 5 min while live is healthy.
-  const pollMs = pollIntervalMs(POLL_MS, useLiveStatus());
+  // CHAT-02: `feed.changed` (and the events that add feed items) fetch, at most once a second and one request at a time;
+  // the 30 s poll stretches to 2 min while live is healthy (some feed items have no event).
+  const pollMs = stretchedMs(POLL_MS, useLiveStatus(), FEED_STRETCH_MS);
+  const pollRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
+    let running = false;
+    let again = false;
     const controller = new AbortController();
-    const poll = async () => {
+    const poll = async (): Promise<void> => {
+      if (running) {
+        again = true; // an event arrived while a request was out: ask once more when it ends
+        return;
+      }
+      running = true;
       try {
         const feed = await getOwnerFeed(since.current, controller.signal);
         if (!alive) return;
-        since.current = feed.now;
+        if (since.current === null || feed.now > since.current) since.current = feed.now;
         if (!browserNotifyOn()) return;
         // Oldest first, so they stack in the order they happened; at most 5 at once (then one summary).
         const fresh = feed.items.filter((i) => !shown.current.has(i.id)).reverse();
@@ -59,18 +68,34 @@ export function useOwnerNotifications(enabled: boolean): void {
         }
       } catch {
         // Offline or signed out: try again next round.
+      } finally {
+        running = false;
+        if (again && alive) {
+          again = false;
+          void poll();
+        }
       }
     };
+    pollRef.current = () => void poll();
     void poll();
-    const id = window.setInterval(() => void poll(), pollMs);
-    const off = subscribeTopics([TOPIC_FEED], () => void poll());
+    // Not gated on the tab being visible: notifications are meant for background tabs.
+    const gate = createThrottle(() => void poll(), RELOAD_GAP_MS);
+    const off = subscribeTopics([TOPIC_FEED], gate.call);
     return () => {
       alive = false;
+      pollRef.current = null;
       controller.abort();
-      window.clearInterval(id);
+      gate.cancel();
       off();
     };
-  }, [enabled, navigate, pollMs]);
+  }, [enabled, navigate]);
+
+  // The interval is its own effect: a live status flip changes `pollMs` without a fresh fetch.
+  useEffect(() => {
+    if (!enabled) return;
+    const id = window.setInterval(() => pollRef.current?.(), pollMs);
+    return () => window.clearInterval(id);
+  }, [enabled, pollMs]);
 }
 
 const TITLE_COUNT = /^\((?:\d+|9\+)\) /;

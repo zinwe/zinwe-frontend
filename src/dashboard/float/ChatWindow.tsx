@@ -63,6 +63,12 @@ export function ChatWindow({
   // Fresh replies while the window is open: live events for this person, else today's 20 s poll.
   const refreshThread = useCallback(() => setThreadKey((k) => k + 1), [setThreadKey]);
   useLiveRefresh(refreshThread, 20_000, [adminTopic(person.id)], expanded);
+  // While minimised nothing is fetched (a fetch marks replies read); opening the window catches up once.
+  const wasExpanded = useRef(expanded);
+  useEffect(() => {
+    if (expanded && !wasExpanded.current) refreshThread();
+    wasExpanded.current = expanded;
+  }, [expanded, refreshThread]);
 
   // Keep the newest message in view, and put the cursor in the message box when the window opens.
   useEffect(() => {
