@@ -45,6 +45,8 @@ import { Linkified } from "../components/Linkified";
 import { Modal } from "../components/Modal";
 import { browserId, findHeld, heldBlob, heldOwner, opfsSupported, removeHeld, useHeld } from "./fileHold";
 import type { Attach, TrayItem } from "./useAttach";
+import { isVoiceNote } from "../../lib/voiceNote";
+import { VoicePlayer } from "./VoicePlayer";
 import "../../styles/dash13/chatfiles.css";
 
 /**
@@ -989,6 +991,8 @@ function BatchGrid({ files, first }: { files: ChatFile[]; first: string }): Reac
  * file from someone else, the caption, and "Kept in this browser…" under your own file kept here. A stopped, gone or
  * too-old file is the grey "Not shared any more." card. Renders nothing for a line without a file.
  */
+const voiceTicket = (id: string) => getFileTicket(id);
+
 export function FileBubbleBody({
   file,
   mine,
@@ -1030,6 +1034,24 @@ export function FileBubbleBody({
     return (
       <span className="cf-wrap">
         <GoneCard type={view.type} />
+        {caption}
+      </span>
+    );
+  }
+  // CHAT-04 (F7): a voice note gets the player, not a document card.
+  if (isVoiceNote(file)) {
+    const own = file.mine ?? mine;
+    const keep = heldHere ? held.find((h) => h.id === file.id) : null;
+    return (
+      <span className="cf-wrap">
+        <VoicePlayer
+          file={file}
+          first={first}
+          mine={own}
+          local={keep ? () => heldBlob(keep.ref) : undefined}
+          getTicket={voiceTicket}
+          isOnline={senderOnline}
+        />
         {caption}
       </span>
     );

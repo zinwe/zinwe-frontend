@@ -3,12 +3,12 @@
  * production site only, only after the visitor allows analytics in the cookie sheet.
  *
  * Clarity sees the PUBLIC website only. It's loaded on the first public page and paused on every private area —
- * the dashboard, onboarding, sign-in/sign-up, password reset, shared quotes, newsletter links (the same list
+ * the dashboard, the member web (/member), onboarding, sign-in/sign-up, password reset, shared quotes, newsletter links (the same list
  * search engines are kept out of: NOINDEX_PREFIXES) — and resumed when the visitor comes back to a public page.
  * As a second line of defence those screens also carry data-clarity-mask="true" (their text is masked even if a
  * recording ever ran there). Set the project's masking mode to "Strict" in Clarity → Settings → Masking.
  */
-import { isNoindex } from "../content/seo";
+import { isNoindex } from "../content/seo.ts";
 
 const CLARITY_ID = "yz9765ak72";
 

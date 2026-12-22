@@ -17,8 +17,11 @@ export const SITE_URL = "https://zinwe.io";
 export const BRAND_LINE = "IT Is OK.";
 export const OG_IMAGE = `${SITE_URL}/brand/og-image.png`;
 
-/** Routes that must never be indexed (signed-in app, onboarding, sign-in, personal links). */
-export const NOINDEX_PREFIXES = ["/app", "/onboarding", "/login", "/signup", "/forgot-password", "/newsletter", "/quote"];
+/**
+ * Routes that must never be indexed (signed-in app, onboarding, sign-in, personal links). Also the list Microsoft
+ * Clarity never records (lib/clarity.ts): `/member` is the member web (F9) — its sign-in, tasks and private chats.
+ */
+export const NOINDEX_PREFIXES = ["/app", "/onboarding", "/login", "/signup", "/forgot-password", "/newsletter", "/quote", "/member"];
 
 export interface SeoPage {
   path: string;

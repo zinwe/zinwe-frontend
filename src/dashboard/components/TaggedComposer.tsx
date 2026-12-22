@@ -1,11 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
-import { ApiError, emailAlert, errorMessage, sendMessage, MESSAGE_BODY_MAX, type DeviceEvent, type MessageChannel } from "../../lib/api";
+import { ApiError, emailAlert, errorMessage, sendFailure, sendMessage, MESSAGE_BODY_MAX, type DeviceEvent, type MessageChannel } from "../../lib/api";
+import { useIsPhone } from "../../hooks/useIsPhone";
+import { VOICE_COPY, voiceMicOn, voicePreview } from "../../lib/voiceNote";
 import { cx } from "../../lib/cx";
 import { contextOf, DELIVERIES, deliveryFor, draftPreview, subjectLine, tagsFor, URGENCY, type MessageTag, type Urgency } from "../features/messageTags";
 import { eventMeta } from "../features/events";
 import { AttachButton, SendTray } from "../chat/ChatFiles";
 import { useFileSharing } from "../chat/fileSharing";
 import { dropProps, pasteFile, useAttach } from "../chat/useAttach";
+import { NoRoom } from "../chat/fileHold";
+import { useVoiceNote } from "../chat/useVoiceNote";
+import { registerVoiceNote, type Recording } from "../chat/voiceSend";
 import { DashIcon, type DashIconName } from "./DashIcon";
 import { useTypingSender } from "../live/hub";
 import { adminRoom } from "../live/topics";
@@ -158,6 +163,9 @@ export function ComposerMenu<T extends string>({
  * is on (not for the one-off alert email). The file waits in a chip above the text, which becomes its caption;
  * Send uploads it (a thin orange bar), then sends the note with `file_id`. Dropping a file or pasting a picture
  * works too.
+ *
+ * CHAT-04 (F7): with file sharing on, an empty box and "Chat" or "Chat + email", a mic sits before Send (the docked
+ * chat windows too, D5): click to record, then Cancel or Send (L35); the recording bar takes the box's place.
  */
 export function TaggedComposer({
   person,
@@ -303,6 +311,39 @@ export function TaggedComposer({
     }
   };
 
+  // CHAT-04 (F7): a voice note is a shared file with `voice_note: true` (kept in this browser), sent as its own note.
+  const sendVoice = async (rec: Recording) => {
+    if (delivery === "email") {
+      setError(VOICE_COPY.emailOnly);
+      return;
+    }
+    setError(null);
+    try {
+      const file = await registerVoiceNote(rec, person.name);
+      await sendMessage(person.id, {
+        title: voicePreview(file.duration_s),
+        body: "",
+        severity: urgency,
+        channel: delivery,
+        file_id: file.id,
+        ...(event ? { event_id: event.id } : {}),
+      });
+      sentNotice();
+      setTag(null);
+      onSent(delivery);
+    } catch (err) {
+      setError(err instanceof NoRoom ? sendFailure({ noRoom: true }).message : errorMessage(err));
+    }
+  };
+  const phone = useIsPhone();
+  const voice = useVoiceNote({
+    phone,
+    enabled: voiceMicOn({ canAttach, text, hasFile, pending, group: false, delivery }),
+    onSend: sendVoice,
+    onError: setError,
+    micClass: "tc-dd__btn tc-attach vr-micbtn",
+  });
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     void send();
@@ -310,6 +351,9 @@ export function TaggedComposer({
 
   return (
     <form className={cx("tc", compact && "tc--compact")} onSubmit={onSubmit} noValidate {...dropProps(attach, canAttach)}>
+      {voice.bar ? (
+        <div className="tc__box tc__box--voice">{voice.bar}</div>
+      ) : (
       <div className="tc__box">
         {canAttach || hasFile ? <SendTray attach={attach} onRetry={() => void send()} /> : null}
         <label className="dash-sr" htmlFor={`tc-${person.id}`}>
@@ -387,6 +431,7 @@ export function TaggedComposer({
               </>
             }
           />
+          {voice.mic}
           <button
             type="submit"
             className="btn btn--primary dash-btn-sm tc__send"
@@ -398,6 +443,7 @@ export function TaggedComposer({
           </button>
         </div>
       </div>
+      )}
 
       {error ? (
         <p className="form__err" role="alert">

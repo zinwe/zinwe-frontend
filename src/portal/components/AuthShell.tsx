@@ -11,6 +11,10 @@ interface AuthShellProps {
   /** Under the form, e.g. "New to Zinwe? Create an account". */
   footer?: ReactNode;
   children: ReactNode;
+  /** F9: the member sign-in's own dark-panel words (board MemberSignIn). Owners keep the defaults. */
+  sideTitle?: ReactNode;
+  points?: readonly string[];
+  sideSmall?: ReactNode;
 }
 
 const POINTS = [
@@ -24,7 +28,7 @@ const POINTS = [
  * On phones (F-07) it feels like an app: no dark panel, a small logo row, then the title and the form.
  * `.za` gives the v1.3 tokens; `.zau` scopes this board's styles.
  */
-export function AuthShell({ footer, children }: AuthShellProps): ReactElement {
+export function AuthShell({ footer, children, sideTitle, points = POINTS, sideSmall }: AuthShellProps): ReactElement {
   useAuthFonts();
   return (
     <div className="za zau" data-clarity-mask="true">
@@ -33,9 +37,9 @@ export function AuthShell({ footer, children }: AuthShellProps): ReactElement {
         <aside className="zau-side">
           <Brand to="/" ariaLabel="Zinwe home" tone="light" height={30} className="zau-brand" />
           <div className="zau-side__body">
-            <h2 className="zau-side__title">Know what's happening to your data. In plain English.</h2>
+            <h2 className="zau-side__title">{sideTitle ?? "Know what's happening to your data. In plain English."}</h2>
             <ul className="zau-side__list">
-              {POINTS.map((point) => (
+              {points.map((point) => (
                 <li key={point}>
                   <svg
                     width="20"
@@ -55,7 +59,7 @@ export function AuthShell({ footer, children }: AuthShellProps): ReactElement {
               ))}
             </ul>
           </div>
-          <span className="zau-side__small">For teams of 5–50 in India and the US.</span>
+          <span className="zau-side__small">{sideSmall ?? "For teams of 5–50 in India and the US."}</span>
         </aside>
 
         <main className="zau-main">

@@ -1,0 +1,293 @@
+/* CHAT-04 (F7): voice notes — the player bubble and the recording bar (boards DashChat, DashPhoneChat, MemberChat). */
+
+/* ---- Player ---- */
+.vn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 340px;
+  max-width: 440px;
+}
+.vn.compact {
+  min-width: 220px;
+}
+.vn-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.vn-play {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 0;
+  display: inline-grid;
+  place-items: center;
+  background: var(--z-accent, #f26a0a);
+  color: #fff;
+  cursor: pointer;
+}
+.vn-play:hover:not(:disabled) {
+  background: var(--z-accent-hover, #d85c06);
+}
+.vn-play:disabled {
+  cursor: progress;
+}
+.vn.off .vn-play {
+  background: var(--z-surface-2, #eeeeec);
+  color: var(--z-ink-3, #6b6b6b);
+}
+.vn-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  animation: vn-spin 0.8s linear infinite;
+}
+@keyframes vn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.vn-bars {
+  flex: 1;
+  min-width: 90px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+.vn-bars i {
+  flex: none;
+  width: 3px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: var(--z-line-2, #c9c9c6);
+}
+.vn-bars i.on {
+  background: var(--z-accent, #f26a0a);
+}
+.vn-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--z-ink-2, #404040);
+  min-width: 36px;
+}
+.vn-speed {
+  flex: none;
+  min-width: 44px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--z-line, #e4e4e1);
+  background: var(--z-surface, #fff);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vn-speed:hover {
+  background: var(--z-surface-2, #f4f4f2);
+}
+.vn-note {
+  font-size: 13px;
+  color: var(--z-ink-2, #404040);
+}
+.vn-note.err {
+  color: var(--z-danger, #c0261c);
+}
+
+/* ---- Recording bar (replaces the message box) ---- */
+.vr {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--z-line, #e4e4e1);
+  border-radius: 14px;
+  background: var(--z-surface, #fff);
+  min-height: 64px;
+}
+.vr-cancel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--z-line, #e4e4e1);
+  background: var(--z-surface, #fff);
+  font-weight: 500;
+  cursor: pointer;
+}
+.vr-cancel:hover:not(:disabled) {
+  background: var(--z-surface-2, #f4f4f2);
+}
+.vr-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--z-danger, #c0261c);
+  animation: vr-blink 1.2s ease-in-out infinite;
+}
+@keyframes vr-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vr-dot,
+  .vn-spin {
+    animation: none;
+  }
+}
+.vr-time {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 38px;
+}
+.vr-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vr-bars {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+.vr-bars i {
+  flex: none;
+  width: 4px;
+  min-height: 2px;
+  border-radius: 2px;
+  background: var(--z-accent, #f26a0a);
+}
+/* Not yet recorded: a dotted line, as on the board. */
+.vr-bars i.q {
+  height: 2px !important;
+  opacity: 0.55;
+}
+.vr-hint {
+  font-size: 13px;
+  color: var(--z-ink-3, #6b6b6b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vr-send {
+  flex: none;
+}
+.vr-micbtn {
+  color: var(--z-ink-2, #404040);
+}
+.vr-micbtn:hover:not(:disabled) {
+  color: var(--z-accent-text, #a84505);
+}
+
+/* Phone: hold to record, slide to cancel. */
+.vr--phone {
+  gap: 10px;
+  padding: 8px 10px;
+  touch-action: none;
+  user-select: none;
+}
+.vr--phone .vr-bin {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.vr--phone.armed .vr-bin {
+  background: var(--z-danger, #c0261c);
+  color: #fff;
+}
+.vr--phone .vr-slide {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--z-ink-3, #6b6b6b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vr--phone.armed .vr-slide {
+  color: var(--z-danger, #c0261c);
+  font-weight: 600;
+}
+.vr--phone .vr-mic {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--z-accent, #f26a0a);
+  color: #fff;
+  transform: scale(1.08);
+}
+.vr--phone.armed .vr-mic {
+  background: var(--z-surface-2, #eeeeec);
+  color: var(--z-ink-3, #6b6b6b);
+  transform: none;
+}
+
+@media (max-width: 760px) {
+  .vn {
+    min-width: 0;
+    width: min(100%, 300px);
+  }
+  .vn-play {
+    width: 44px;
+    height: 44px;
+  }
+  .vn-speed {
+    min-height: 44px;
+  }
+}
+
+/* CHAT-04 (F7, wave 7): the recording bar inside the narrow composers (TaggedComposer: docked chat windows, a
+   person's chat panel). It takes the box's place; the hint line is dropped and Send is the orange round button. */
+.tc__box--voice .vr {
+  gap: 8px;
+  padding: 8px;
+  min-height: 56px;
+  border: 0;
+}
+.tc__box--voice .vr-cancel {
+  height: 36px;
+  padding: 0 10px;
+}
+.tc__box--voice .vr-hint {
+  display: none;
+}
+.tc__box--voice .vr-send {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--z-accent, #f26a0a);
+  color: #fff;
+  cursor: pointer;
+}
+.tc__box--voice .vr-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

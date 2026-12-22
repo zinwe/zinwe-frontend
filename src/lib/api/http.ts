@@ -9,6 +9,10 @@
  * which sends "Authorization: Token <token>" and throws ApiError instead.
  */
 import { clearToken, getToken } from "../session";
+import { ApiError, ERROR_COPY, toMessages, type ApiErrorKind } from "./errors";
+
+// The error type lives in errors.ts (node-testable); re-exported so every caller keeps importing it from here.
+export { ApiError, ERROR_COPY, toMessages, type ApiErrorKind };
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
@@ -27,13 +31,6 @@ export type SubmitResult<T, F extends string> =
   /** The Zinwe team paused this account (403 `account_paused`): show `detail`, it says who to contact. */
   | { ok: false; kind: "paused"; detail: string }
   | { ok: false; kind: "network" | "server" };
-
-export function toMessages(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(toMessages);
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object") return Object.values(value).flatMap(toMessages);
-  return [];
-}
 
 /** Split a DRF 400 body into known field errors plus one form-level message. */
 function parseValidationBody<F extends string>(
@@ -137,56 +134,10 @@ export async function postPublic<T, F extends string>(
 // Signed-in calls
 // ---------------------------------------------------------------------------
 
-export type ApiErrorKind =
-  | "unauthorized"
-  | "forbidden"
-  | "not_found"
-  | "conflict"
-  | "validation"
-  | "rate_limited"
-  | "network"
-  | "server";
-
-/** Thrown by every authenticated call. `message` is plain language, safe to show. */
-export class ApiError extends Error {
-  readonly kind: ApiErrorKind;
-  readonly status: number;
-  /** Flattened DRF messages for a 400, keyed by top-level field (e.g. `usb`). */
-  readonly fieldErrors: Record<string, string[]>;
-  /** Seconds to wait on a 429, when the server said. */
-  readonly retryAfter: number | null;
-
-  constructor(
-    kind: ApiErrorKind,
-    status: number,
-    message: string,
-    fieldErrors: Record<string, string[]> = {},
-    retryAfter: number | null = null,
-  ) {
-    super(message);
-    this.name = "ApiError";
-    this.kind = kind;
-    this.status = status;
-    this.fieldErrors = fieldErrors;
-    this.retryAfter = retryAfter;
-  }
-}
-
 /** True when the caller aborted the request (unmount, filter change). */
 export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
-
-export const ERROR_COPY: Record<ApiErrorKind, string> = {
-  unauthorized: "Your session has ended. Please log in again.",
-  forbidden: "Your account isn't allowed to do that.",
-  not_found: "We couldn't find that. It may have been removed.",
-  conflict: "That's already been done. Refresh the page to see the latest.",
-  validation: "Some details weren't accepted. Check them and try again.",
-  rate_limited: "Too many attempts. Try again in a few minutes.",
-  network: "Couldn't reach Zinwe. Check your internet connection and try again.",
-  server: "Something went wrong on our side. Try again in a moment.",
-};
 
 /** Plain-language message for anything a dashboard call can throw. */
 export function errorMessage(error: unknown): string {

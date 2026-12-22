@@ -60,6 +60,12 @@ const PoliciesPage = lazyPage(() => import("./dashboard/pages/PoliciesPage"));
 // v1.3 dashboard (Prototype v2.2): Tasks board and the Rules page.
 const TasksPage = lazyPage(() => import("./dashboard/pages/TasksPage"));
 const RulesPage = lazyPage(() => import("./dashboard/pages/RulesPage"));
+// F9 (v1.7, TASK-06 / HOME-01): the member web — its own sign-in and token, never the owner's.
+const MemberSignInPage = lazyPage(() => import("./member/pages/MemberSignInPage"));
+const MemberLayout = lazyPage(() => import("./member/MemberLayout"));
+const MemberHomePage = lazyPage(() => import("./member/pages/MemberHomePage"));
+const MemberTasksPage = lazyPage(() => import("./member/pages/MemberTasksPage"));
+const MemberChatPage = lazyPage(() => import("./member/pages/MemberChatPage"));
 
 /** /app/upgrade?plan=x -> /onboarding/plan?plan=x */
 function ToPlanPage(): ReactElement {
@@ -87,6 +93,8 @@ function ChunkFallback(): ReactElement {
  *   /app/help (How to use) · /app/policies · /app/feedback — from the account menu (bottom of the sidebar); /app/feedback is also the email-link target
  *   v1.3: /app/chat/:member (first name or member id) · /app/tasks · /app/rules (protections; /app/setup redirects here)
  *   Old /app/devices, /app/billing, /app/company and /app/setup redirect, so emails and bookmarks keep working.
+ * - member web (v1.7, F9): /member/sign-in (email code) · /member (Home + Help) · /member/chat · /member/tasks — a member
+ *   token ("zinwe.member.token", `Member` auth), kept apart from the owner's; MemberLayout guards it.
  */
 export function AppRoutes(): ReactElement {
   const { pathname } = useLocation();
@@ -120,6 +128,14 @@ export function AppRoutes(): ReactElement {
           <Route path="legal" element={<LegalPage />} />
           <Route path="legal/:slug" element={<LegalPage />} />
           <Route path="*" element={<NotFoundPage />} />
+        </Route>
+
+        <Route path="member/sign-in" element={<MemberSignInPage />} />
+        <Route path="member" element={<MemberLayout />}>
+          <Route index element={<MemberHomePage />} />
+          <Route path="tasks" element={<MemberTasksPage />} />
+          <Route path="chat" element={<MemberChatPage />} />
+          <Route path="*" element={<Navigate to="/member" replace />} />
         </Route>
 
         <Route element={<PublicOnly />}>
