@@ -7,23 +7,19 @@
  *
  * Deliberately not re-exported from `api/index.ts`: owner screens can't pick it up by accident.
  */
-import { clearMemberToken, getMemberToken } from "../memberSession";
+import { clearMemberToken } from "../memberSession";
 import { normaliseFile, parseTicket, type ChatFile, type FileTicket } from "../chatFileModel";
 import type { AdminMessageJSON, ConversationJSON, MeJSON, TaskJSON } from "../../member/model";
-import { API_BASE, ApiError, ERROR_COPY, toMessages, type ApiErrorKind } from "./http";
+import { WEB_VERSION, webAppHeader } from "../appVersion";
+import { ApiError, ERROR_COPY } from "./errors";
+import { API_BASE } from "./http";
+import { memberCall, MemberApiError, type MemberRequestOptions } from "./memberCore";
 
-const REQUEST_TIMEOUT_MS = 15_000;
+export { MemberApiError, subscribeMemberGate, UPDATE_COPY, type MemberGate } from "./memberCore";
 
-export class MemberApiError extends ApiError {
-  /** The server's `code` (invalid_code, app_access_off, consent_required, session_revoked, files_need_pc …), or "". */
-  readonly code: string;
-
-  constructor(kind: ApiErrorKind, status: number, message: string, code: string, fieldErrors: Record<string, string[]> = {}, retryAfter: number | null = null) {
-    super(kind, status, message, fieldErrors, retryAfter);
-    this.name = "MemberApiError";
-    this.code = code;
-  }
-}
+/** This build's version (core §6): `VITE_APP_VERSION` when the build sets it. */
+const APP_VERSION = (import.meta.env.VITE_APP_VERSION ?? "").trim() || WEB_VERSION;
+const TRANSPORT = { base: API_BASE, appHeader: webAppHeader(APP_VERSION) };
 
 /** The member route isn't on this server yet (404 on the route itself). */
 export function routeMissing(error: unknown): boolean {
@@ -60,109 +56,13 @@ export function clientInfo(deviceName: string): ClientInfo {
     platform: "web",
     device_name: deviceName.slice(0, 120),
     os_version: (typeof navigator !== "undefined" ? navigator.platform || "" : "").slice(0, 60),
-    app_version: (import.meta.env.VITE_APP_VERSION ?? "web").slice(0, 40),
+    app_version: APP_VERSION.slice(0, 40),
     install_id: installId(),
   };
 }
 
-interface MemberRequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
-  body?: unknown;
-  query?: Record<string, string | number | undefined>;
-  signal?: AbortSignal;
-  /** Sign-in steps (S1–S3): no token yet. */
-  anonymous?: boolean;
-}
-
-function kindFor(status: number): ApiErrorKind {
-  if (status === 401) return "unauthorized";
-  if (status === 403) return "forbidden";
-  if (status === 404) return "not_found";
-  if (status === 409) return "conflict";
-  if (status === 400) return "validation";
-  if (status === 429) return "rate_limited";
-  return "server";
-}
-
-function str(body: unknown, key: string): string {
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    const v = (body as Record<string, unknown>)[key];
-    if (typeof v === "string") return v;
-  }
-  return "";
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
 export async function memberRequest<T>(path: string, options: MemberRequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, signal, anonymous = false } = options;
-  const token = anonymous ? null : getMemberToken();
-  if (!anonymous && !token) throw new MemberApiError("unauthorized", 401, ERROR_COPY.unauthorized, "signed_out");
-
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const forward = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener("abort", forward, { once: true });
-  }
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (token) headers.Authorization = `Member ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "") params.set(k, String(v));
-  const qs = params.toString();
-
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}${qs ? `?${qs}` : ""}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-      credentials: "omit",
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new MemberApiError("network", 0, ERROR_COPY.network, "network");
-  } finally {
-    window.clearTimeout(timeout);
-    signal?.removeEventListener("abort", forward);
-  }
-
-  const parsed = await readJson(response);
-  if (response.ok) return parsed as T;
-
-  const kind = kindFor(response.status);
-  const code = str(parsed, "code");
-  const detail = str(parsed, "detail");
-  if (kind === "unauthorized") {
-    if (token && getMemberToken() === token) clearMemberToken();
-    throw new MemberApiError(kind, response.status, detail || ERROR_COPY.unauthorized, code);
-  }
-  if (kind === "validation") {
-    const fieldErrors: Record<string, string[]> = {};
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      for (const [k, v] of Object.entries(parsed)) {
-        if (k === "code") continue;
-        const messages = toMessages(v);
-        if (messages.length) fieldErrors[k] = messages;
-      }
-    }
-    const first = detail || Object.values(fieldErrors)[0]?.[0];
-    throw new MemberApiError(kind, response.status, first ?? ERROR_COPY.validation, code, fieldErrors);
-  }
-  if (kind === "rate_limited") {
-    const n = Number((parsed as Record<string, unknown> | null)?.retry_after ?? response.headers.get("Retry-After"));
-    throw new MemberApiError(kind, response.status, detail || ERROR_COPY.rate_limited, code, {}, Number.isFinite(n) && n > 0 ? Math.ceil(n) : null);
-  }
-  throw new MemberApiError(kind, response.status, detail || ERROR_COPY[kind], code);
+  return memberCall<T>(TRANSPORT, path, options);
 }
 
 // ---- Sign-in and session (S1–S9) ----

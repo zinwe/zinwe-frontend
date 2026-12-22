@@ -320,6 +320,21 @@ export function previewText(text: string, file?: { name?: string | null; kind?: 
 }
 
 /**
+ * The caption under a file inside a thread bubble: the line's text without the server's fallback first line
+ * ("📎 Quote-Lumen.pdf (2.1 MB)", "📎 Quote-Lumen.pdf", "Voice note · 0:14"), which only older clients need. A real
+ * caption stays; a line with no file is returned as it is (trimmed).
+ */
+export function captionOf(text: string | null | undefined, file: { name?: string | null } | null | undefined): string {
+  const t = (text ?? "").trim();
+  if (!file || !t) return t;
+  const [first, ...rest] = t.split("\n");
+  const head = first.trim();
+  const name = (file.name ?? "").trim();
+  const fallback = FALLBACK_RE.test(head) || (!!name && head === `📎 ${name}`) || /^Voice note · \d+:\d{2}$/.test(head);
+  return fallback ? rest.join("\n").trim() : t;
+}
+
+/**
  * An address the server sent (thumb_url, a round-1 url) as a path on our API, so the token only ever goes to our
  * own API base. null when it isn't one of ours.
  */

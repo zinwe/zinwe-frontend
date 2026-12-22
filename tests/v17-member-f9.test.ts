@@ -182,7 +182,7 @@ test("one list: personal and assigned, with the member's own state", () => {
   assert.deepEqual(legacy.due, { date: "2026-11-09", time: "11:30" });
 
   const undo = toMemberTask(T({ id: 7, kind: "personal", status: "done", my_undo: { activity_id: 44, action: "done", until: "", seconds_left: 290 } }), ME);
-  assert.deepEqual(undo.undo, { activityId: 44, secondsLeft: 290 });
+  assert.deepEqual({ activityId: undo.undo?.activityId, secondsLeft: undo.undo?.secondsLeft }, { activityId: 44, secondsLeft: 290 });
 });
 
 test("sort, merge by rev, filters and counts", () => {

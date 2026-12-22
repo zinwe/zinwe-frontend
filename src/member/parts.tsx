@@ -1,6 +1,9 @@
-/** F9: pieces shared by the member pages — a task row, the toast ("Done · Undo", L2), the avatar. */
-import { useEffect, type ReactElement } from "react";
-import { checkState, initials, statePill, taskSub, type MemberTask } from "./model";
+/**
+ * F9: pieces shared by the member pages — a task row (with "Undo m:ss" while the undo is open, D1), the toast
+ * ("Done · Undo" for 3 s, L2 / D1), the avatar.
+ */
+import { useEffect, useState, type ReactElement } from "react";
+import { TOAST_MS, TOAST_UNDO_MS, checkState, initials, statePill, taskSub, undoLeft, undoText, type MemberTask } from "./model";
 
 export function Avatar({ name, dark = false, size = 36 }: { name: string; dark?: boolean; size?: number }): ReactElement {
   return (
@@ -17,6 +20,23 @@ const Lock = (
   </svg>
 );
 
+/** D1: "Undo 4:12" on the row until the 5-minute window closes (the server checks the lock too). Its own 1 s clock. */
+function UndoButton({ task, busy, onUndo }: { task: MemberTask; busy: boolean; onUndo: (t: MemberTask) => void }): ReactElement | null {
+  const [now, setNow] = useState(() => Date.now());
+  const left = undoLeft(task, now);
+  useEffect(() => {
+    if (left <= 0) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [left]);
+  if (left <= 0) return null;
+  return (
+    <button type="button" className="mb-undo" disabled={busy} aria-label={`Undo “${task.title}”, ${undoText(left).slice(5)} left`} onClick={() => onUndo(task)}>
+      {undoText(left)}
+    </button>
+  );
+}
+
 export function TaskRow({
   task,
   owner,
@@ -24,6 +44,7 @@ export function TaskRow({
   home = false,
   busy = false,
   onTick,
+  onUndo,
 }: {
   task: MemberTask;
   owner: string;
@@ -31,6 +52,7 @@ export function TaskRow({
   home?: boolean;
   busy?: boolean;
   onTick: (t: MemberTask) => void;
+  onUndo?: (t: MemberTask) => void;
 }): ReactElement {
   const sub = taskSub(task, owner, now, { home });
   const state = checkState(task);
@@ -63,6 +85,7 @@ export function TaskRow({
         </span>
       </div>
       <span className="mb-task__tags">
+        {onUndo && task.undo ? <UndoButton task={task} busy={busy} onUndo={onUndo} /> : null}
         {pill ? <span className={`mb-pill ${pill.tone}`}>{pill.text}</span> : null}
         {task.high && !task.done ? <span className="mb-pill high">High</span> : null}
         {task.own ? (
@@ -86,7 +109,7 @@ export function Toast({ toast, onClose }: { toast: ToastMsg | null; onClose: () 
   const shown = toast;
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(onClose, toast.onUndo ? 8000 : 4000);
+    const id = window.setTimeout(onClose, toast.onUndo ? TOAST_UNDO_MS : TOAST_MS);
     return () => window.clearTimeout(id);
   }, [toast, onClose]);
   return (

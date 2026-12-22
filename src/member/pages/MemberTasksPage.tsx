@@ -242,6 +242,18 @@ export default function MemberTasksPage(): ReactElement {
     }
   };
 
+  // D1: "Undo m:ss" on the row, for 5 minutes after the tick.
+  const onUndo = async (t: MemberTask) => {
+    setBusy(t.id);
+    try {
+      await tasks.undo(t);
+    } catch (e) {
+      setToast({ id: Date.now(), text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const FILTERS: Array<{ key: TaskFilter; label: string }> = [
     { key: "all", label: "All" },
     { key: "from", label: `From ${owner || "your owner"}` },
@@ -279,7 +291,7 @@ export default function MemberTasksPage(): ReactElement {
         ) : shown.length ? (
           <ul className="mb-tasks">
             {shown.map((t) => (
-              <TaskRow key={t.id} task={t} owner={owner} now={now} busy={busy === t.id} onTick={(x) => void onTick(x)} />
+              <TaskRow key={t.id} task={t} owner={owner} now={now} busy={busy === t.id} onTick={(x) => void onTick(x)} onUndo={(x) => void onUndo(x)} />
             ))}
           </ul>
         ) : (

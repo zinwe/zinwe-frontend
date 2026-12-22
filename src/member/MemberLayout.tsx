@@ -5,19 +5,24 @@
  * - Loads `GET /api/member/me/`; a 401 (revoked, expired, app off, inactive) sends the member back to sign in with
  *   the server's sentence; `needs_acceptance` (L49) shows the notice step before anything else.
  * - Top bar: logo · company · Home / Chat (unread badge) / Tasks · avatar + name · Sign out. Phones: a bottom tab bar.
+ * - Any member call that meets 403 `consent_required` mid-session (the notice changed while the tab was open, core
+ *   §4.5) brings the notice step back ("We updated our terms"); a 426 `update_required` (core §6) asks for a reload.
+ * - Another tab signing in to a different team swaps the token: the frame shows Loading until /me answers for the
+ *   new token, and the pages remount (their lists are per token).
+ * - Private: kept out of search and Microsoft Clarity (`/member` in NOINDEX_PREFIXES) and masked (data-clarity-mask).
  */
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Brand } from "../components/ui/Brand";
 import { useAuthFonts } from "../portal/v13/authFonts";
-import { acceptMemberNotice, getMemberMe, memberLogout, MemberApiError } from "../lib/api/member";
+import { acceptMemberNotice, getMemberMe, memberLogout, MemberApiError, subscribeMemberGate, UPDATE_COPY } from "../lib/api/member";
 import { getMemberToken, subscribeMemberToken } from "../lib/memberSession";
-import { consentVersion, initials, needsConsent, normaliseConsent, type MeJSON } from "./model";
+import { consentCopy, consentVersion, forToken, initials, needsConsent, normaliseConsent, trapFocus, type MeJSON } from "./model";
 import { MemberContext, type MemberCtx } from "./memberContext";
 import "../styles/dash13.css";
 import "./member.css";
 
-type Load = { s: "loading" } | { s: "ready"; me: MeJSON } | { s: "error"; text: string } | { s: "out"; text: string };
+type Load = ({ s: "loading" } | { s: "ready"; me: MeJSON } | { s: "error"; text: string } | { s: "out"; text: string } | { s: "update" }) & { token: string | null };
 
 const Icon = {
   home: (
@@ -50,26 +55,46 @@ const Icon = {
 function ConsentStep({ me, onDone, onDecline }: { me: MeJSON; onDone: (me: MeJSON) => void; onDecline: () => void }): ReactElement {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const card = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const copy = consentCopy(me.consent, me.company.name, me.company.owner_first_name);
+
+  // A keyboard or screen-reader user starts on the card, not behind it.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  const keepFocus = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab" || !card.current) return;
+    const controls = [...card.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
+    const active = document.activeElement;
+    const at = active === heading.current ? -1 : controls.indexOf(active as HTMLElement);
+    const next = trapFocus(at < 0 && active !== heading.current ? -2 : at, controls.length, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    controls[next]?.focus();
+  };
+
   const accept = async () => {
     setPending(true);
     setError("");
     try {
       const out = (await acceptMemberNotice(consentVersion(me.consent))) as { consent?: unknown } | null;
-      onDone({ ...me, consent: normaliseConsent(out?.consent ?? { ...me.consent, needs_acceptance: false }) });
+      onDone({ ...me, consent: normaliseConsent(out?.consent ?? { ...me.consent, version: consentVersion(me.consent), needs_acceptance: false }) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong on our side. Try again in a moment.");
     } finally {
       setPending(false);
     }
   };
-  const owner = me.company.owner_first_name || "your company owner";
   return (
-    <div className="za mb-consent">
-      <div className="mb-consent__card" role="dialog" aria-modal="true" aria-labelledby="mb-consent-title">
-        <h1 id="mb-consent-title">Before you start</h1>
+    <div className="za mb-consent" data-clarity-mask="true">
+      <div ref={card} className="mb-consent__card" role="dialog" aria-modal="true" aria-labelledby="mb-consent-title" onKeyDown={keepFocus}>
+        <h1 id="mb-consent-title" ref={heading} tabIndex={-1}>
+          {copy.title}
+        </h1>
         <p>
-          {me.company.name} uses Zinwe. The member notice says what Zinwe shows {owner} about your work PC, and what stays private. Chats with a teammate are private:
-          your company owner cannot read them.
+          {copy.body} Chats with a teammate are private: your company owner cannot read them.
         </p>
         <p>
           <a href={me.consent.notice_url || "/legal/member-notice"} target="_blank" rel="noreferrer">
@@ -83,10 +108,10 @@ function ConsentStep({ me, onDone, onDecline }: { me: MeJSON; onDone: (me: MeJSO
         ) : null}
         <div className="mb-consent__acts">
           <button type="button" className="mb-btn" onClick={onDecline} disabled={pending}>
-            Not now
+            {copy.decline}
           </button>
           <button type="button" className="mb-btn pri" onClick={() => void accept()} disabled={pending}>
-            {pending ? "Saving…" : "I have read it"}
+            {pending ? "Saving…" : copy.accept}
           </button>
         </div>
       </div>
@@ -98,24 +123,41 @@ export default function MemberLayout(): ReactElement {
   useAuthFonts();
   const navigate = useNavigate();
   const [token, setToken] = useState(getMemberToken);
-  const [load, setLoad] = useState<Load>({ s: "loading" });
+  const [held, setLoad] = useState<Load>({ s: "loading", token: getMemberToken() });
+  const [meRev, setMeRev] = useState(0);
   const [unread, setUnread] = useState(0);
+  // What was loaded for another token (another tab signed in to a different team) counts as loading.
+  const load = useMemo<Load>(() => forToken(held, token) ?? { s: "loading", token }, [held, token]);
 
   useEffect(() => subscribeMemberToken(setToken), []);
+
+  // Mid-session gates met by any member call (core §4.5, §6).
+  useEffect(
+    () =>
+      subscribeMemberGate((gate) => {
+        if (gate === "update_required") {
+          setLoad((l) => ({ s: "update", token: l.token }));
+          return;
+        }
+        setLoad((l) => (l.s === "ready" ? { ...l, me: { ...l.me, consent: { ...l.me.consent, needs_acceptance: true } } } : l));
+        setMeRev((n) => n + 1); // read the current notice version again
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!token) return;
     const ac = new AbortController();
     getMemberMe(ac.signal)
-      .then((raw) => setLoad({ s: "ready", me: { ...raw, consent: normaliseConsent(raw.consent) } }))
+      .then((raw) => setLoad({ s: "ready", me: { ...raw, consent: normaliseConsent(raw.consent) }, token }))
       .catch((e: unknown) => {
         if (ac.signal.aborted) return;
-        if (e instanceof MemberApiError && e.kind === "unauthorized") setLoad({ s: "out", text: e.message });
-        else if (e instanceof MemberApiError && e.code === "consent_required") setLoad({ s: "error", text: e.message });
-        else setLoad({ s: "error", text: e instanceof Error ? e.message : "Something went wrong on our side." });
+        if (e instanceof MemberApiError && e.kind === "unauthorized") setLoad({ s: "out", text: e.message, token });
+        else if (e instanceof MemberApiError && e.code === "update_required") setLoad({ s: "update", token });
+        else setLoad((l) => (l.s === "ready" && l.token === token ? l : { s: "error", text: e instanceof Error ? e.message : "Something went wrong on our side.", token }));
       });
     return () => ac.abort();
-  }, [token]);
+  }, [token, meRev]);
 
   const signOut = useCallback(async () => {
     await memberLogout();
@@ -134,6 +176,16 @@ export default function MemberLayout(): ReactElement {
       </div>
     );
   }
+  if (load.s === "update") {
+    return (
+      <div className="za mb-boot" role="alert">
+        <p>{UPDATE_COPY}</p>
+        <button type="button" className="mb-btn pri" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </div>
+    );
+  }
   if (load.s === "error" || !ctx) {
     return (
       <div className="za mb-boot" role="alert">
@@ -146,7 +198,7 @@ export default function MemberLayout(): ReactElement {
   }
   const me = ctx.me;
   if (needsConsent(me.consent)) {
-    return <ConsentStep me={me} onDone={(next) => setLoad({ s: "ready", me: next })} onDecline={() => void signOut()} />;
+    return <ConsentStep key={me.consent.current_version ?? ""} me={me} onDone={(next) => setLoad({ s: "ready", me: next, token })} onDecline={() => void signOut()} />;
   }
 
   const tabs = [
@@ -157,7 +209,7 @@ export default function MemberLayout(): ReactElement {
 
   return (
     <MemberContext.Provider value={ctx}>
-      <div className="za mb">
+      <div className="za mb" data-clarity-mask="true">
         <header className="mb-top">
           <Brand to="/member" ariaLabel="Zinwe home" height={22} className="mb-top__brand" />
           <span className="mb-top__co">{me.company.name}</span>
@@ -186,7 +238,8 @@ export default function MemberLayout(): ReactElement {
           </button>
         </header>
         <main className="mb-main">
-          <Outlet />
+          {/* Per token: the pages' lists and polls start again for another team (finding 17). */}
+          <Outlet key={token} />
         </main>
         <nav className="mb-bar" aria-label="Member">
           {tabs.map((t) => (

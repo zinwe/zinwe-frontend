@@ -4,8 +4,10 @@
  * the mic says "Voice notes are recorded in the Zinwe app on your PC or phone. You can play them here."
  * A private chat shows "Private chat. Your company owner cannot read it." Polls every 30 s (live F2 is another lane).
  * Phones (≤ 760 px): the list, or one chat with a Back button.
+ * A thread answer is used only for the chat still on screen (`stillWanted`); a line sent offline waits as
+ * "Waiting to send" and goes out with the same `client_ref` when the browser is back online (chatLines.ts).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import { usePageMeta } from "../../hooks/usePageMeta";
 import { errorMessage } from "../../lib/api/http";
@@ -19,67 +21,36 @@ import {
   readConversation,
   replyToOwner,
   routeMissing,
-  type LineJSON,
 } from "../../lib/api/member";
 import { normaliseFile, type ChatFile } from "../../lib/chatFileModel";
 import { VOICE_COPY, isVoiceNote, voicePreview } from "../../lib/voiceNote";
 import { VoicePlayer } from "../../dashboard/chat/VoicePlayer";
 import { useMember } from "../memberContext";
-import { DIRECT_PRIVATE, adminText, adminUnread, chatList, chatTime, chatUnread, firstName, seenWord, type AdminMessageJSON } from "../model";
+import { DIRECT_PRIVATE, adminText, adminUnread, chatList, chatTime, chatUnread, firstName, seenWord } from "../model";
+import {
+  WAITING,
+  chatKey,
+  fromAdmin,
+  fromLine,
+  isOfflineFailure,
+  newClientRef,
+  queueLine,
+  sentLine,
+  stillWanted,
+  waitingIn,
+  type Line,
+  type PendingLine,
+} from "../chatLines";
 import { Avatar } from "../parts";
 import { useMemberChats } from "../useMemberData";
 import { useNow } from "../useNow";
-
-interface Line {
-  key: string;
-  mine: boolean;
-  who: string;
-  text: string;
-  at: string;
-  edited: boolean;
-  deleted: boolean;
-  seen: number;
-  file: ChatFile | null;
-  task: { title: string; status: string } | null;
-}
-
-function fromAdmin(m: AdminMessageJSON, owner: string): Line {
-  return {
-    key: `a${m.id}`,
-    mine: m.sender === "member",
-    who: m.sender === "member" ? "You" : owner,
-    text: adminText(m),
-    at: m.created_at,
-    edited: !!m.edited_at,
-    deleted: false,
-    seen: m.sender === "member" && m.read_by_owner ? 1 : 0,
-    file: normaliseFile(m.file),
-    task: m.task ? { title: m.task.title, status: m.task.status } : null,
-  };
-}
-
-function fromLine(l: LineJSON, me: number): Line {
-  const mine = l.by.kind === "member" && l.by.member_id === me;
-  return {
-    key: `l${l.id}`,
-    mine,
-    who: mine ? "You" : firstName(l.by.name || "Owner"),
-    text: l.body,
-    at: l.at,
-    edited: !!l.edited,
-    deleted: !!l.deleted,
-    seen: (l.seen_by ?? []).filter((p) => p.member_id !== me).length,
-    file: normaliseFile(l.file),
-    task: null,
-  };
-}
 
 const ticket = (id: string) => memberFileTicket(id);
 
 function FileLine({ file, first, mine }: { file: ChatFile; first: string; mine: boolean }): ReactElement {
   const [note, setNote] = useState("");
   if (isVoiceNote(file)) {
-    return <VoicePlayer file={file} first={file.sender?.first_name || first} mine={mine} getTicket={ticket} isOnline={senderOnline} compact />;
+    return <VoicePlayer file={file} first={file.sender?.first_name || first} mine={mine} ownOffline={VOICE_COPY.memberOwnOffline} getTicket={ticket} isOnline={senderOnline} compact />;
   }
   if (!file.available) return <span className="mb-file gone">{file.state === "stopped" ? "Not shared any more." : "This file is no longer available."}</span>;
   const open = async () => {
@@ -125,29 +96,45 @@ export default function MemberChatPage(): ReactElement {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [micNote, setMicNote] = useState(false);
+  const [outbox, setOutbox] = useState<PendingLine[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const now = useNow();
+  const key = chatKey(sel, conv?.id);
+  // The newest thread request and the chat it was for: an older answer, or one for another chat, is dropped.
+  const latest = useRef({ seq: 0, key });
+  useLayoutEffect(() => {
+    latest.current.key = key;
+  }, [key]);
+  // One client_ref per draft, kept if the send has to be tried again (chatLines.ts).
+  const draftRef = useRef<string | null>(null);
 
   const unread = chatUnread(chats.convs, chats.admin);
   useEffect(() => setUnread(unread), [unread, setUnread]);
 
   const loadThread = useCallback(async () => {
-    if (!sel) return;
+    const want = chatKey(sel, conv?.id);
+    if (!want) return;
+    latest.current.seq += 1;
+    const request = { seq: latest.current.seq, key: want };
+    const fresh = () => stillWanted(request, latest.current);
     try {
       if (sel === "owner") {
         const list = await adminChat();
+        if (!fresh()) return;
         setLines([...list].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).map((m) => fromAdmin(m, owner)));
         if (adminUnread(list) > 0) void readAdminChat().then(chats.reload, () => undefined);
       } else if (conv) {
         const list = await conversationLines(conv.id);
+        if (!fresh()) return;
         setLines([...list].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((l) => fromLine(l, me.member.id)));
         if (conv.unread > 0) void readConversation(conv.id).then(chats.reload, () => undefined);
       }
       setError("");
     } catch (e) {
+      if (!fresh()) return;
       setError(routeMissing(e) ? "Chat isn't on the web yet. Use the Zinwe app on your PC." : errorMessage(e));
     } finally {
-      setLoading(false);
+      if (fresh()) setLoading(false);
     }
   }, [sel, conv, owner, me.member.id, chats.reload]);
 
@@ -167,32 +154,83 @@ export default function MemberChatPage(): ReactElement {
     return () => window.clearInterval(id);
   }, [loadThread]);
 
+  const waitingHere = waitingIn(outbox, key).length;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [lines.length]);
+  }, [lines.length, waitingHere]);
+
+  /** One line out to `chat`; resolves with the line to show, or null when that chat isn't known here any more. */
+  const deliver = useCallback(
+    async (chat: string, body: string, ref: string): Promise<Line | null> => {
+      if (chat === "owner") return fromAdmin(await replyToOwner(body, ref), owner);
+      const id = Number(chat.slice(2));
+      if (!chat.startsWith("c:") || !Number.isInteger(id)) return null;
+      return fromLine(await postLine(id, body, ref), me.member.id);
+    },
+    [owner, me.member.id],
+  );
 
   const send = async () => {
     const body = text.trim();
-    if (!body || sending || !sel) return;
+    const chat = key;
+    if (!body || sending || !chat) return;
     setSending(true);
     setError("");
-    const ref = `w${Date.now().toString(36)}`;
+    const ref = (draftRef.current ??= newClientRef());
     try {
-      if (sel === "owner") {
-        const m = await replyToOwner(body, ref);
-        setLines((l) => [...l, fromAdmin(m, owner)]);
-      } else if (conv) {
-        const l = await postLine(conv.id, body, ref);
-        setLines((x) => [...x, fromLine(l, me.member.id)]);
-      }
+      const line = await deliver(chat, body, ref);
+      draftRef.current = null;
       setText("");
+      if (line && latest.current.key === chat) setLines((l) => [...l, line]);
       void chats.reload();
     } catch (e) {
-      setError(errorMessage(e));
+      if (isOfflineFailure(e)) {
+        // No answer: it waits here and goes out (same client_ref) when the browser is back online.
+        setOutbox((o) => queueLine(o, { ref, chat, body, at: new Date().toISOString() }));
+        draftRef.current = null;
+        setText("");
+      } else setError(errorMessage(e));
     } finally {
       setSending(false);
     }
   };
+
+  // The outbox: try again when the browser is back online, and on the thread's 15 s beat while visible.
+  const flushing = useRef(false);
+  const reloadChats = chats.reload;
+  const flush = useCallback(async () => {
+    if (flushing.current || !outbox.length) return;
+    flushing.current = true;
+    try {
+      for (const p of outbox) {
+        try {
+          const line = await deliver(p.chat, p.body, p.ref);
+          setOutbox((o) => sentLine(o, p.ref));
+          if (line && latest.current.key === p.chat) setLines((l) => (l.some((x) => x.key === line.key) ? l : [...l, line]));
+        } catch (e) {
+          if (isOfflineFailure(e)) break; // still offline: keep waiting
+          setOutbox((o) => sentLine(o, p.ref));
+          if (latest.current.key === p.chat) setError(errorMessage(e));
+        }
+      }
+      void reloadChats();
+    } finally {
+      flushing.current = false;
+    }
+  }, [outbox, deliver, reloadChats]);
+
+  useEffect(() => {
+    if (!outbox.length) return;
+    const again = () => void flush();
+    window.addEventListener("online", again);
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) again();
+    }, 15_000);
+    return () => {
+      window.removeEventListener("online", again);
+      window.clearInterval(id);
+    };
+  }, [outbox.length, flush]);
 
   const choose = (c: string | null) => setParams(c ? { c } : {}, { replace: false });
   const lastOwner = [...chats.admin].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
@@ -268,7 +306,7 @@ export default function MemberChatPage(): ReactElement {
                         <i className="mb-muted">Message deleted</i>
                       ) : (
                         <>
-                          {l.text && !(l.file && isVoiceNote(l.file) && /^📎|^Voice note/.test(l.text)) ? <span className="mb-bubble__text">{l.text}</span> : null}
+                          {l.text ? <span className="mb-bubble__text">{l.text}</span> : null}
                           {l.task ? (
                             <span className="mb-taskcard">
                               <small>Task</small>
@@ -283,6 +321,16 @@ export default function MemberChatPage(): ReactElement {
                       {l.who} · {chatTime(l.at, now)}
                       {l.edited ? " · Edited" : ""}
                       {l.mine ? <span className={l.seen ? "seen" : ""}> · {seenWord(sel === "owner" ? "admin" : (conv?.kind ?? "direct"), l.seen)}</span> : null}
+                    </span>
+                  </div>
+                ))}
+                {waitingIn(outbox, key).map((p) => (
+                  <div key={`p${p.ref}`} className="mb-line mine pending">
+                    <div className="mb-bubble">
+                      <span className="mb-bubble__text">{p.body}</span>
+                    </div>
+                    <span className="mb-line__meta" title={WAITING.tip}>
+                      You · {chatTime(p.at, now)} · <span className="mb-wait">{WAITING.label}</span>
                     </span>
                   </div>
                 ))}
@@ -309,7 +357,18 @@ export default function MemberChatPage(): ReactElement {
                   <label htmlFor="mb-msg" className="z-sr">
                     Message {title}
                   </label>
-                  <input id="mb-msg" className="mb-inp" placeholder={`Message ${title}…`} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+                  <input
+                    id="mb-msg"
+                    className="mb-inp"
+                    placeholder={`Message ${title}…`}
+                    value={text}
+                    maxLength={4000}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      draftRef.current = null; // a changed draft is a new line
+                    }}
+                    autoComplete="off"
+                  />
                   <button type="button" className="mb-icon-btn mb-mic" aria-label="Voice notes" aria-expanded={micNote} onClick={() => setMicNote((v) => !v)}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <rect x="9" y="3" width="6" height="11" rx="3" />

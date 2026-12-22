@@ -128,6 +128,40 @@ export function needsConsent(consent: ConsentJSON | null | undefined): boolean {
   return !!consent && consent.needs_acceptance;
 }
 
+/**
+ * The notice step's words (core §4.5, LEGAL-06; DECISIONS L49; specs/v20 "Member notice step"): the first time
+ * "Before you start"; after the notice changed while this session had accepted an older one, "We updated our terms".
+ */
+export function consentCopy(consent: ConsentJSON | null | undefined, company: string, owner: string): { title: string; body: string; accept: string; decline: string } {
+  const who = owner.trim() || "your company owner";
+  // This session accepted a notice before and has to again: the notice changed.
+  const updated = !!consent?.version;
+  return {
+    title: updated ? "We updated our terms" : "Before you start",
+    body: updated
+      ? `We changed the member notice. Read the new one: it says what Zinwe shows ${who} about your work PC, and what stays private.`
+      : `${company.trim() || "Your company"} uses Zinwe. The member notice says what Zinwe shows ${who} about your work PC, and what stays private.`,
+    accept: "I agree",
+    decline: "Not now (sign out)",
+  };
+}
+
+/**
+ * Keyboard focus inside the notice card (role=dialog, aria-modal): Tab from the last control goes to the first,
+ * Shift+Tab from the first (or the heading, `current` -1) goes to the last. null = the browser's own move.
+ */
+export function trapFocus(current: number, count: number, shift: boolean): number | null {
+  if (count <= 0) return null;
+  if (shift && current <= 0) return count - 1;
+  if (!shift && (current === count - 1 || current < -1 || current >= count)) return 0;
+  return null;
+}
+
+/** A frame state loaded for one member token: after the token changes (another tab signed in) it counts as loading. */
+export function forToken<T extends { token: string | null }>(state: T, token: string | null): T | null {
+  return state.token === token ? state : null;
+}
+
 /** What `POST /api/member/consent/` sends: the server's current version (L49 default when it names none). */
 export function consentVersion(consent: ConsentJSON | null | undefined): string {
   return consent?.current_version || MEMBER_NOTICE_VERSION;
@@ -305,7 +339,11 @@ export interface MemberTask {
   files: number;
   createdAt: number;
   doneAt: number;
-  undo: { activityId: number; secondsLeft: number } | null;
+  /**
+   * The caller's open undo (tasks §6.2, D1). `deadline` = local clock ms when it locks: from a REST answer the client
+   * counts down from `seconds_left` as received (tasks §5 `my_undo`), never from its own reading of `until`.
+   */
+  undo: { activityId: number; secondsLeft: number; deadline: number } | null;
 }
 
 const ms = (iso: string | null | undefined) => {
@@ -325,8 +363,8 @@ function dueOf(t: TaskJSON): { date: string; time: string | null } | null {
   return null;
 }
 
-/** One task as the member's list shows it. `me` = the member's id. */
-export function toMemberTask(t: TaskJSON, me: number): MemberTask {
+/** One task as the member's list shows it. `me` = the member's id; `receivedAt` = when the answer arrived (local ms). */
+export function toMemberTask(t: TaskJSON, me: number, receivedAt: number = Date.now()): MemberTask {
   const own = t.kind === "personal";
   const person = (t.people ?? []).find((p) => p.member_id === me) ?? null;
   const status = t.status;
@@ -356,9 +394,31 @@ export function toMemberTask(t: TaskJSON, me: number): MemberTask {
     createdAt: ms(t.created_at),
     // When it closed: the owner's OK (or the member's own tick) is the task's status change; a waiting tick is theirs.
     doneAt: approved || cancelled || own ? ms(t.status_changed_at) || ms(person?.done_at) || ms(t.updated_at) : ms(person?.done_at) || ms(t.status_changed_at) || ms(t.updated_at),
-    undo: t.my_undo ? { activityId: t.my_undo.activity_id, secondsLeft: Math.max(0, t.my_undo.seconds_left) } : null,
+    undo: t.my_undo ? undoOf(t.my_undo, receivedAt) : null,
   };
 }
+
+function undoOf(u: NonNullable<TaskJSON["my_undo"]>, receivedAt: number): MemberTask["undo"] {
+  const left = Math.max(0, Number(u.seconds_left) || 0);
+  return { activityId: u.activity_id, secondsLeft: left, deadline: receivedAt + left * 1000 };
+}
+
+/** Whole seconds left on the task's undo at local time `nowMs` (0 = locked or none). */
+export function undoLeft(task: Pick<MemberTask, "undo">, nowMs: number): number {
+  if (!task.undo) return 0;
+  return Math.max(0, Math.ceil((task.undo.deadline - nowMs) / 1000));
+}
+
+/** The row's button while the undo is open: "Undo 4:12" (D1 "Undo m:ss"); "" once it locks. */
+export function undoText(seconds: number): string {
+  if (!(seconds > 0)) return "";
+  const s = Math.ceil(seconds);
+  return `Undo ${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
+
+/** D1 / L2: the "Done · Undo" toast stays 3 s; a toast without Undo stays 4 s. */
+export const TOAST_UNDO_MS = 3_000;
+export const TOAST_MS = 4_000;
 
 /** §6.1: open before done; open newest first; done by when it became done, newest first. */
 export function sortTasks(list: readonly MemberTask[]): MemberTask[] {
@@ -599,7 +659,7 @@ export interface HelpTopic {
 }
 
 export const HELP_TOPICS: readonly HelpTopic[] = [
-  { q: "Mark a task done and undo it", a: "Tick the box. “Done · Undo” shows for a few seconds; a task from your owner then waits for their OK. You can undo for 5 minutes." },
+  { q: "Mark a task done and undo it", a: "Tick the box. “Done · Undo” shows for 3 seconds, then the task keeps an “Undo” button with the time left, for 5 minutes. A task from your owner then waits for their OK." },
   { q: "Add your own private task", a: "Open Tasks and press Add task. Tasks you add here are private: only you can see them." },
   { q: "Why a file says “Opens while the PC is on”", a: "Files stay on the PC they came from. They open while that PC is on and Zinwe is running there." },
   { q: "Send a voice note", a: "Record voice notes in the Zinwe app on your PC or phone. You can play them here at 1x, 1.5x or 2x." },

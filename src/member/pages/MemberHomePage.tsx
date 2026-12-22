@@ -217,6 +217,18 @@ export default function MemberHomePage(): ReactElement {
     }
   };
 
+  // D1: "Undo m:ss" on the row, for 5 minutes after the tick.
+  const onUndo = async (t: MemberTask) => {
+    setBusy(t.id);
+    try {
+      await tasks.undo(t);
+    } catch (e) {
+      setToast({ id: Date.now(), text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const top = homeTasks(tasks.tasks, now);
   const ownerUnread = adminUnread(chats.admin);
   const lastOwner = useMemo(() => [...chats.admin].filter((m) => m.sender === "owner").sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0], [chats.admin]);
@@ -248,7 +260,7 @@ export default function MemberHomePage(): ReactElement {
           ) : top.length ? (
             <ul className="mb-tasks">
               {top.map((t) => (
-                <TaskRow key={t.id} task={t} owner={owner} now={now} home busy={busy === t.id} onTick={(x) => void onTick(x)} />
+                <TaskRow key={t.id} task={t} owner={owner} now={now} home busy={busy === t.id} onTick={(x) => void onTick(x)} onUndo={(x) => void onUndo(x)} />
               ))}
             </ul>
           ) : (
