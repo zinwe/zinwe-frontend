@@ -64,7 +64,14 @@ export interface TeamTaskActivityJson {
   member_name?: string;
   /** Sample backend spelling of member_name. */
   name?: string;
+  /** v1.6 (TASK-03): the activity's id (what `undo_of` names), and its undo window. Older backends leave them out. */
+  id?: number;
+  undo_until?: string | null;
+  undone_at?: string | null;
 }
+
+/** v1.6 (TASK-03) name for the caller's own undo still open on a task; v1.7 widened it to `TaskUndoJson` (below). */
+export type TeamTaskUndo = TaskUndoJson;
 
 /** One file on a task (tasks §5, §6.6): the chat FileJSON plus who added it. Read with `taskFilesOf`. */
 export interface TaskAttachmentJson {
@@ -195,7 +202,8 @@ export type TeamTaskAction =
   | { action: "reassign"; member_id: number; from_member_id?: number }
   | { action: "move_due"; due_at: string }
   | { action: "cancel" }
-  | { action: "restore" };
+  | { action: "restore" }
+  | { action: "undo"; undo_of?: number };
 
 /** A line of the one shared task chat. `by.member_id` null = the owner. */
 export interface TaskChatLineJson {

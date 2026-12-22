@@ -144,14 +144,10 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
   };
 
   const undo = async (t: TTask) => {
-    try {
-      await team.act.undo(t.id, t.raw.my_undo?.activity_id);
-      say("Undone. It is back on your board.");
-      reload();
-    } catch (err) {
-      say(errorMessage(err));
-      reload();
-    }
+    // One undo for every screen (v1.6 TASK-03 + v1.7 TASK-05): a refusal comes back as words ("Too late to undo…").
+    const failed = await team.act.undo(t);
+    say(failed ?? "Undone. It is back on your board.");
+    reload();
   };
 
   const move = async (id: number, lane: DayLane, afterId: number | null) => {

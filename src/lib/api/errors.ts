@@ -22,6 +22,8 @@ export class ApiError extends Error {
   readonly fieldErrors: Record<string, string[]>;
   /** Seconds to wait on a 429, when the server said. */
   readonly retryAfter: number | null;
+  /** v1.6: the parsed body of a 409, for answers that carry more than a sentence (undo: `code`, `task`). */
+  readonly body: unknown;
 
   constructor(
     kind: ApiErrorKind,
@@ -29,6 +31,7 @@ export class ApiError extends Error {
     message: string,
     fieldErrors: Record<string, string[]> = {},
     retryAfter: number | null = null,
+    body: unknown = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -36,6 +39,7 @@ export class ApiError extends Error {
     this.status = status;
     this.fieldErrors = fieldErrors;
     this.retryAfter = retryAfter;
+    this.body = body;
   }
 }
 

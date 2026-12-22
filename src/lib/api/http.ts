@@ -251,7 +251,7 @@ export async function authedRequest<T>(path: string, options: RequestOptions = {
   // for a feature the plan doesn't include ("Blocking USB drives is on the Startups plan. …").
   const planFeature = kind === "forbidden" && bodyString(parsed, "code") === "plan_feature";
   const detail = kind === "conflict" || planFeature ? bodyString(parsed, "detail") : undefined;
-  throw new ApiError(kind, response.status, detail ?? ERROR_COPY[kind]);
+  throw new ApiError(kind, response.status, detail ?? ERROR_COPY[kind], {}, null, kind === "conflict" ? parsed : null);
 }
 
 /**

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { Link } from "react-router-dom";
 import { Brand } from "../../components/ui/Brand";
 import { BrandMark } from "../../components/ui/BrandMark";
+import { openHelpSheet } from "../overview/helpSheetStore";
 import { ZIcon, type IconName } from "../ui/ZIcon";
 import { Bell } from "./Bell";
 import { NAV_TITLE, type NavKey } from "./shellContext";
@@ -232,6 +233,23 @@ export function PhoneShell({
                     </span>
                   </Link>
                 ))}
+                <button
+                  type="button"
+                  className="zn-srow"
+                  style={{ minHeight: 56, padding: "6px 10px", color: "#141210" }}
+                  onClick={() => {
+                    setSheet("");
+                    openHelpSheet();
+                  }}
+                >
+                  <span aria-hidden="true" style={{ flex: "none", width: 36, height: 36, borderRadius: 10, background: "#FDEBDC", color: "#8A3A04", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                    <ZIcon name="help" size={18} />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1, lineHeight: 1.3, textAlign: "left" }}>
+                    <b style={{ fontSize: 15, fontWeight: 600 }}>Get help</b>
+                    <span style={{ fontSize: 13, color: "#404040" }}>Report a problem, ask support or search help</span>
+                  </span>
+                </button>
                 <button type="button" onClick={closeSheet} style={{ marginTop: 8, minHeight: 48, borderRadius: 12, border: "1px solid #D4D4D4", background: "#FFFFFF", color: "#141210", fontWeight: 600 }}>
                   Cancel
                 </button>

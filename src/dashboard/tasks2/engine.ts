@@ -281,7 +281,97 @@ export interface TTask {
   chat: { count: number; unread: number; last: { key: string | null; name: string; text: string; at: number | null } | null };
   events: TEvent[];
   updatedAt: number;
+  /** v1.6: the server's revision (0 on a backend without TASK-03). */
+  rev: number;
+  /** v1.6 (TASK-03): your undo still open on this task, kept on the monotonic clock; null = none. */
+  myUndo: TUndo | null;
   raw: TeamTaskJson;
+}
+
+/** An undo the server still allows: which activity, and when it locks, on `performance.now()` time. */
+export interface TUndo {
+  activityId: number;
+  action: string;
+  deadline: number;
+}
+
+/** Monotonic milliseconds: never the browser's wall clock, which can be wrong or change (server `until` is not compared to it). */
+export const monoNow = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+// When each raw task reached this browser: the undo deadline counts from there, using the server's `seconds_left`.
+const receivedAt = new WeakMap<object, number>();
+const stamp = (raw: object): number => {
+  const known = receivedAt.get(raw);
+  if (known !== undefined) return known;
+  const at = monoNow();
+  receivedAt.set(raw, at);
+  return at;
+};
+
+/**
+ * The task's open undo on the monotonic clock. A REST answer carries `seconds_left` (the server's clock); only when it
+ * is missing (a live event's copy, v1.7) does `until` count, against the PC clock as the Day board does.
+ */
+export function undoOf(raw: TeamTaskJson, wall: number = Date.now()): TUndo | null {
+  const u = raw.my_undo;
+  if (!u) return null;
+  const left =
+    typeof u.seconds_left === "number" && Number.isFinite(u.seconds_left) ? u.seconds_left * 1000 : u.until ? Date.parse(u.until) - wall : NaN;
+  if (!Number.isFinite(left) || left <= 0) return null;
+  return { activityId: u.activity_id, action: u.action, deadline: stamp(raw) + left };
+}
+
+/**
+ * What an Undo sends (one rule for every screen, v1.6 TASK-03 + v1.7 TASK-05): the activity to take back, from the
+ * raw answer first (a caller may hand a fresher `raw` than `myUndo` was made from), and the route. A task the one task
+ * API gave (it carries `kind`) goes to POST /api/tasks/<id>/action/, any other (v1.4/v1.6 list, sample data) to the
+ * v1.4 route. null = nothing to undo.
+ */
+export function undoTarget(t: Pick<TTask, "raw" | "myUndo">, sample = false): { activityId: number; route: "tasks" | "legacy" } | null {
+  const activityId = t.raw.my_undo?.activity_id ?? t.myUndo?.activityId;
+  if (activityId == null) return null;
+  return { activityId, route: t.raw.kind && !sample ? "tasks" : "legacy" };
+}
+
+/** Milliseconds of undo left (0 = none: no undo, locked, or not offered by this backend). */
+export function undoLeftMs(t: Pick<TTask, "myUndo">, now: number = monoNow()): number {
+  return t.myUndo ? Math.max(0, t.myUndo.deadline - now) : 0;
+}
+
+/** "Undo 4:12": minutes and seconds, rounded up so 0:00 never shows while it still works. */
+export function undoLabel(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `Undo ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * A 409 from an undo (`undo_locked`, `undo_conflict`, `undo_not_yours`, `nothing_to_undo`): the words to show and the
+ * task as the server has it now. null for any other error.
+ */
+export function undoRefusal(err: unknown): { code: string; text: string; task: TeamTaskJson | null } | null {
+  const e = err as { status?: number; message?: string; body?: unknown } | null;
+  if (!e || e.status !== 409 || !e.body || typeof e.body !== "object") return null;
+  const b = e.body as { code?: unknown; detail?: unknown; task?: unknown };
+  if (typeof b.code !== "string" || !["undo_locked", "undo_conflict", "undo_not_yours", "nothing_to_undo"].includes(b.code)) return null;
+  const detail = typeof b.detail === "string" && b.detail ? b.detail : (e.message ?? "");
+  return {
+    code: b.code,
+    text: b.code === "undo_locked" ? "Too late to undo. Use Reopen." : detail || "That can't be undone.",
+    task: b.task && typeof b.task === "object" ? (b.task as TeamTaskJson) : null,
+  };
+}
+
+/** When a closed task ended: approved, cancelled, else its last change. */
+export const finishedAt = (t: Pick<TTask, "approvedAt" | "cancelledAt" | "updatedAt">): number => t.approvedAt ?? t.cancelledAt ?? t.updatedAt;
+
+/** The order inside a lane (D2): Done = latest finished first; every other lane = newest created first, then id. */
+export function laneCompare(laneKey: string): (a: TTask, b: TTask) => number {
+  return laneKey === "done" ? (a, b) => finishedAt(b) - finishedAt(a) || b.id - a.id : byNewest;
+}
+
+/** Newest first inside a lane (D2): created time, then id. The Done lane sorts by when it was finished instead. */
+export function byNewest(a: Pick<TTask, "sentAt" | "id">, b: Pick<TTask, "sentAt" | "id">): number {
+  return b.sentAt - a.sentAt || b.id - a.id;
 }
 
 /** The task's people rows, also from an older backend (one person: member_id / member_name). */
@@ -302,7 +392,8 @@ const ms = (iso: string | null | undefined): number | null => {
   const v = Date.parse(iso);
   return Number.isFinite(v) ? v : null;
 };
-const lastOf = (rows: TeamTaskActivityJson[], ...actions: string[]) => [...rows].reverse().find((a) => actions.includes(a.action));
+// An undone action (v1.6) no longer counts: its row stays in the log, but "last approved / reopened" skips it.
+const lastOf = (rows: TeamTaskActivityJson[], ...actions: string[]) => [...rows].reverse().find((a) => actions.includes(a.action) && !a.undone_at);
 const NUDGE_EVERY = 60 * 60 * 1000;
 
 function took(from: number, to: number): string {
@@ -425,6 +516,8 @@ export function toTask(raw: TeamTaskJson, dir: Directory, now: number): TTask {
     },
     events: [],
     updatedAt: ms(raw.updated_at) ?? sentAt,
+    rev: raw.rev ?? 0,
+    myUndo: undoOf(raw),
     raw,
   };
   t.events = act.map((a) => ({ text: eventText(a, t, dir, actKey(a)), at: Date.parse(a.at) }));
@@ -477,6 +570,8 @@ export function eventText(a: TeamTaskActivityJson, t: Pick<TTask, "people" | "st
       return "You cancelled it";
     case "restored":
       return "You restored it";
+    case "undone":
+      return a.by === "owner" ? "You undid your last change" : `${first} undid their last change`;
     case "nudged":
       return `You nudged ${named || namesOf(dir, t.people)}`;
     case "replied":

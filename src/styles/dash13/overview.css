@@ -545,3 +545,364 @@
     min-height: 44px;
   }
 }
+
+/* ---- v1.6 HOME-02: the Chats button and its menu (board DashHome "Recent chats") ---- */
+
+.zp-overview .zh-sc {
+  position: relative;
+  display: inline-flex;
+}
+
+.zp-overview .zh-chats,
+.zp-overview .zh-support {
+  gap: 8px;
+}
+
+.zp-overview .zh-chats[aria-expanded="true"] {
+  background: var(--z-surface-2);
+}
+
+.zp-overview .zh-cnt {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--z-ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.zp-overview .zh-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.zp-overview .zh-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  max-height: min(520px, calc(100vh - 140px));
+  box-sizing: border-box;
+  color: var(--z-ink);
+  text-align: left;
+}
+
+.zp-overview .zh-pop *,
+.zp-overview .zh-pop *::before,
+.zp-overview .zh-pop *::after {
+  box-sizing: border-box;
+}
+
+.zp-overview .zh-side {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding-top: 4px;
+}
+
+.zp-overview .zh-side small {
+  font-size: 11px;
+  color: var(--z-ink-3);
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-chats,
+  .zp-overview .zh-support {
+    min-height: 44px;
+  }
+
+  /* A bottom sheet on a phone (the Create sheet's look). */
+  .zp-overview .zh-pop {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: auto;
+    z-index: 80;
+    max-height: 70vh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .zp-overview .zh-pop .zf-row {
+    min-height: 56px;
+  }
+
+  /* Board phone-home-chats: dimmed backdrop, a drag handle and a close X. */
+  .zp-overview .zh-scrim {
+    background: rgba(20, 18, 16, 0.4);
+    z-index: 79;
+  }
+
+  .zp-overview .zh-pop::before {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 2px;
+    background: #d4d4d4;
+    margin: 8px auto 0;
+  }
+
+  .zp-overview .zh-pop .zf-phead {
+    position: relative;
+    padding-right: 52px;
+  }
+
+  .zp-overview .zh-pop .zh-x {
+    display: grid;
+  }
+}
+
+.zp-overview .zh-x {
+  display: none;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--z-ink-2, #404040);
+  cursor: pointer;
+}
+
+/* ---- v1.6 HOME-01: the Help and support sheet (a Modal; classes are global, the dialog is outside .zp-overview) ---- */
+
+html.zn-capturing dialog.zn-modal {
+  visibility: hidden;
+}
+
+html.zn-capturing dialog.zn-modal::backdrop {
+  background: transparent;
+}
+
+.zh-sup-list,
+.zh-sup-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zh-sup-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--z-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.zh-sup-row:hover {
+  background: var(--z-surface-2);
+}
+
+.zh-sup-ic {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--z-surface-2);
+  color: var(--z-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zh-sup-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.3;
+}
+
+.zh-sup-tx b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.zh-sup-tx small,
+.zh-sup-k {
+  font-size: 13px;
+  color: var(--z-ink-3);
+}
+
+.zh-sup-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.zh-sup-step > .z-btn.pri {
+  align-self: flex-end;
+  min-height: 44px;
+}
+
+.zh-sup-lab {
+  font-weight: 600;
+}
+
+.zh-sup-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--z-line);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--z-ink);
+  background: var(--z-surface);
+}
+
+.zh-sup-shot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.zh-sup-shot img {
+  max-width: 100%;
+  max-height: 140px;
+  border-radius: 8px;
+  border: 1px solid var(--z-line);
+}
+
+.zh-sup-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.zh-sup-btns .z-btn {
+  min-height: 44px;
+}
+
+.zh-sup-hits {
+  width: 100%;
+}
+
+.zh-sup-hits a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--z-ink);
+  text-decoration: none;
+}
+
+.zh-sup-hits a:hover {
+  background: var(--z-surface-2);
+}
+
+.zh-sup-hits small {
+  font-size: 13px;
+  color: var(--z-ink-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.zh-sup-none {
+  margin: 0;
+  color: var(--z-ink-3);
+}
+
+/* ---- v1.6 TASK-02: New task in a phone Home's header ---- */
+
+.zp-overview .zh-newtask-phone {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-newtask-phone {
+    display: inline-flex;
+    min-height: 44px;
+  }
+}
+
+/* Desktop: the Help and support sheet is a popover at the top right, under the Support button (board DashHome);
+   a phone keeps the bottom sheet. The backdrop stays clear so the page reads behind it. */
+@media (min-width: 761px) {
+  dialog.zn-modal.zh-support-pop {
+    width: 380px;
+    margin: 0;
+    inset: 88px 28px auto auto;
+    max-height: calc(100dvh - 112px);
+    box-shadow: 0 16px 40px -12px rgba(20, 18, 16, 0.3);
+  }
+
+  dialog.zn-modal.zh-support-pop::backdrop {
+    background: transparent;
+  }
+}
+
+/* ---- v1.6 L26: phone Home, Chat / Support as a two-button row under the greeting (board DashPhoneHome .zh-row) ---- */
+
+.zp-overview .zh-row {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .zp-overview .zh-desk {
+    display: none;
+  }
+
+  .zp-overview .zh-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .zp-overview .zh-row .zh-sc {
+    display: flex;
+  }
+
+  /* Chat off: Support alone takes the whole row. */
+  .zp-overview .zh-row:has(> :only-child) {
+    grid-template-columns: 1fr;
+  }
+
+  .zp-overview .zh-row .z-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}

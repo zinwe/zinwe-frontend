@@ -30,21 +30,26 @@ export function toggleInner(which: InnerList, open: { pick: boolean; ownerPick: 
   return { pick: false, ownerPick: open.ownerPick === item ? -1 : item };
 }
 
-/** A plain line stays 4.5 s; a line with Undo 5 s (as before v1.7). */
+/** A plain line stays 4.5 s; a line with Undo 5 s (as before v1.7, e.g. QuickAdd "Sent to …"). */
 export const TOAST_MS = 4500;
 export const TOAST_UNDO_MS = 5000;
-/** Day board actions only (L77 F4/F5 (2), D1): "Approved · Undo" for 3 s. */
+/**
+ * The server undo of an owner action (DECISIONS D1, L2, L77 F4/F5 (2)): "Approved · Undo" for 3 s. Day board actions
+ * and the v1.6 Approved / Reopened / Cancelled toasts (tasks2 `undoToast`) use it; nothing else does.
+ */
 export const DAY_UNDO_MS = 3000;
 
 /** Options a caller may pass with a toast line. */
 export interface SayOpts {
   /** A Day board action: the 3 s "Approved · Undo" form. */
   day?: boolean;
+  /** v1.6 TASK-03: an Approved / Reopened / Cancelled the server lets you undo: the same 3 s "word · Undo" form (D1, L2). */
+  undoAction?: boolean;
 }
 
 /** How long a toast stays and the words before its Undo button. */
 export function toastPlan(text: string, hasUndo: boolean, opts?: SayOpts): { ms: number; text: string } {
   if (!hasUndo) return { ms: TOAST_MS, text };
-  if (opts?.day) return { ms: DAY_UNDO_MS, text: `${text} ·` };
+  if (opts?.day || opts?.undoAction) return { ms: DAY_UNDO_MS, text: `${text} ·` };
   return { ms: TOAST_UNDO_MS, text };
 }

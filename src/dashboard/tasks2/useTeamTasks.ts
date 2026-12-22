@@ -4,6 +4,7 @@ import {
   ApiError,
   attachTaskFile,
   detachTaskFile,
+  errorMessage,
   getTaskById,
   teamTasksApi,
   undoTaskAction,
@@ -22,7 +23,7 @@ import { SAMPLE_OWNER_NAME, sampleMembers, TASKS_CHANGED, teamTasksSample, teamT
 import { useShell } from "../shell/shellContext";
 import { TOPIC_TASKS, taskTopic } from "../live/topics";
 import { useResource } from "../useResource";
-import { buildDirectory, needsYou, toTask, type Directory, type TTask } from "./engine";
+import { buildDirectory, needsYou, toTask, undoRefusal, undoTarget, type Directory, type TTask } from "./engine";
 
 /** How often an open task view checks for updates (members' taps arrive through the API). */
 export const TEAM_TASKS_POLL_MS = 15_000;
@@ -83,6 +84,13 @@ export interface TeamTaskActions {
   patch(id: number, patch: TeamTaskPatch): Promise<TTask>;
   /** approve · reopen · nudge · reply · reassign · move_due · cancel · restore. */
   action(id: number, body: TeamTaskAction): Promise<TTask>;
+  /**
+   * v1.6 (TASK-03) / v1.7 (TASK-05): undo your last approve / reopen / cancel inside its 5 minutes, on every screen
+   * (list, panel, chat card, Needs you, Day board). Resolves null when it worked, else the words to show ("Too late to
+   * undo. Use Reopen."); a refused undo also refreshes the task from the answer. A task the one task API gave (it has
+   * `kind`) is undone there (POST /api/tasks/<id>/action/), any other on the v1.4 route.
+   */
+  undo(t: TTask): Promise<string | null>;
   /** Post the task's card in its group chat (or each person's chat with you). */
   copyToChat(t: TTask): Promise<void>;
   /** The task chat: load, send a line, mark read. */
@@ -93,8 +101,6 @@ export interface TeamTaskActions {
   attach(id: number, fileId: string): Promise<TTask>;
   /** TASK-07: take a file off the task (it stops being shared). */
   detach(id: number, fileId: string): Promise<TTask>;
-  /** TASK-05: take back the owner's last undoable action on this task (Approved · Undo). */
-  undo(id: number, activityId?: number | null): Promise<TTask>;
   /**
    * L73(3): GET /api/tasks/<id>/ for a task the list doesn't hold; `byId` finds it while the panel shows it, apart from
    * `tasks` (a member's personal task the server lets the owner read never joins the owner's lists: null). Resolves
@@ -198,6 +204,19 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
       create: async (input) => put(await sourceNow().create(input), true),
       patch: async (id, patch) => put(await sourceNow().patch(id, patch)),
       action: async (id, body) => put(await sourceNow().act(id, body)),
+      undo: async (t) => {
+        const to = undoTarget(t, sampleNow());
+        if (!to) return "There is nothing to undo.";
+        try {
+          put(to.route === "tasks" ? await undoTaskAction(t.id, to.activityId) : await sourceNow().act(t.id, { action: "undo", undo_of: to.activityId }));
+          return null;
+        } catch (err) {
+          const refused = undoRefusal(err);
+          if (!refused) return errorMessage(err);
+          if (refused.task) put(refused.task);
+          return refused.text;
+        }
+      },
       copyToChat: async (t) => {
         await sourceNow().copyToChat(t.raw);
       },
@@ -209,7 +228,6 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
       },
       attach: async (id, fileId) => put(await attachTaskFile(id, fileId)),
       detach: async (id, fileId) => put(await detachTaskFile(id, fileId)),
-      undo: async (id, activityId) => put(await undoTaskAction(id, activityId)),
       fetchOne: async (id, signal) => {
         if (sampleNow()) return null;
         try {
