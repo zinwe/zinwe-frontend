@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../auth/authContext";
 import {
   ApiError,
+  attachTaskFile,
+  detachTaskFile,
+  getTaskById,
   teamTasksApi,
+  undoTaskAction,
   type Member,
   type TaskChatLineJson,
   type TaskGroupJson,
@@ -12,6 +16,7 @@ import {
   type TeamTaskPatch,
   type TeamTasksSource,
 } from "../../lib/api";
+import { acceptFetched, refreshFetched } from "../../lib/api/tasksV2Model";
 import { SAMPLES_ON } from "../fixtures";
 import { SAMPLE_OWNER_NAME, sampleMembers, TASKS_CHANGED, teamTasksSample, teamTasksSampleForced } from "../fixtures/teamTasks";
 import { useShell } from "../shell/shellContext";
@@ -84,6 +89,18 @@ export interface TeamTaskActions {
   chat(id: number, signal?: AbortSignal): Promise<TaskChatLineJson[]>;
   say(id: number, body: string): Promise<TaskChatLineJson>;
   read(id: number): Promise<void>;
+  /** TASK-07: attach a file this browser registered; the task as it is now (already in the list). */
+  attach(id: number, fileId: string): Promise<TTask>;
+  /** TASK-07: take a file off the task (it stops being shared). */
+  detach(id: number, fileId: string): Promise<TTask>;
+  /** TASK-05: take back the owner's last undoable action on this task (Approved · Undo). */
+  undo(id: number, activityId?: number | null): Promise<TTask>;
+  /**
+   * L73(3): GET /api/tasks/<id>/ for a task the list doesn't hold; `byId` finds it while the panel shows it, apart from
+   * `tasks` (a member's personal task the server lets the owner read never joins the owner's lists: null). Resolves
+   * null when it isn't there.
+   */
+  fetchOne(id: number, signal?: AbortSignal): Promise<TTask | null>;
 }
 
 export interface TeamTasks {
@@ -112,10 +129,18 @@ export interface TeamTasks {
 export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, members }: { enabled?: boolean; pollMs?: number; members?: Member[] } = {}): TeamTasks {
   const shell = useShell();
   const { user } = useAuth();
+  /** Tasks opened by id that the list doesn't hold (L73(3)), for the panel only: never part of `tasks`. */
+  const fetchedRef = useRef(new Map<number, TeamTaskJson>());
+  const [fetched, setFetched] = useState<TeamTaskJson[]>([]);
   const load = useCallback(
     async (signal: AbortSignal): Promise<Raw> => {
       if (!enabled) return { at: Date.now(), tasks: [], groups: [], sample: false };
       const tasks = await listFromSource(signal);
+      if (fetchedRef.current.size) {
+        // Drop what the list holds now, ask again for the rest (deleted, or closed to the owner, leaves).
+        await refreshFetched(fetchedRef.current, tasks, (id) => getTaskById(id, signal));
+        if (!signal.aborted) setFetched([...fetchedRef.current.values()]);
+      }
       const groups = await sourceNow()
         .groups(signal)
         .catch(() => []);
@@ -182,6 +207,25 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
         teamTasksChanged();
         return line;
       },
+      attach: async (id, fileId) => put(await attachTaskFile(id, fileId)),
+      detach: async (id, fileId) => put(await detachTaskFile(id, fileId)),
+      undo: async (id, activityId) => put(await undoTaskAction(id, activityId)),
+      fetchOne: async (id, signal) => {
+        if (sampleNow()) return null;
+        try {
+          const one = acceptFetched(await getTaskById(id, signal));
+          if (!one) return null;
+          // Kept apart from the list, and no "changed" event (that would reload and fetch it again).
+          if (!rawRef.current?.tasks.some((t) => t.id === one.id)) {
+            fetchedRef.current.set(one.id, one);
+            setFetched([...fetchedRef.current.values()]);
+          }
+          return toTask(one, dirRef.current, Date.now());
+        } catch (err) {
+          if (err instanceof ApiError && (err.kind === "not_found" || err.kind === "forbidden")) return null;
+          throw err;
+        }
+      },
       read: async (id) => {
         await sourceNow().read(id);
         const cur = rawRef.current;
@@ -193,7 +237,15 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
     [put, setData],
   );
 
-  const byId = useCallback((id: number) => tasks?.find((t) => t.id === id), [tasks]);
+  const byId = useCallback(
+    (id: number) => {
+      const listed = tasks?.find((t) => t.id === id);
+      if (listed) return listed;
+      const held = fetched.find((t) => t.id === id);
+      return held ? toTask(held, dir, now) : undefined;
+    },
+    [tasks, fetched, dir, now],
+  );
   return {
     tasks,
     dir,

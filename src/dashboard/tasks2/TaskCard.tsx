@@ -3,6 +3,7 @@ import { errorMessage } from "../../lib/api";
 import { dueOf, happen, journey, namesOf, personIn, pillOf, when, type TTask } from "./engine";
 import { runDirect } from "./actions";
 import { Av, Avs, IcChat, IcSend, type OpenOpts, type PanelCard, type Say } from "./parts";
+import { clipLabel, fileCount } from "./taskFileModel";
 import type { TeamTasks } from "./useTeamTasks";
 
 const CARD_OF: Record<string, PanelCard> = { reply: "reply", reopen: "reopen", reassign: "reassign", due: "due" };
@@ -26,6 +27,20 @@ export function ChatCount({ t, onOpen, size = 14 }: { t: TTask; onOpen: (id: num
       <IcChat size={size} />
       {n > 0 ? <span>{n}</span> : null}
     </button>
+  );
+}
+
+/** The paperclip and how many files a task holds (nothing when it holds none). Files open in the panel. */
+export function FileCount({ t }: { t: TTask }): ReactElement | null {
+  const n = fileCount(t.raw);
+  if (n === 0) return null;
+  return (
+    <span className="t7-clip" title={clipLabel(n)} aria-label={clipLabel(n)}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />
+      </svg>
+      {n}
+    </span>
   );
 }
 
@@ -133,6 +148,7 @@ export function TaskCard({
       </span>
       <div className="tv-card__foot">
         <Avs dir={dir} keys={t.people} />
+        <FileCount t={t} />
         {thread ? null : <ChatCount t={t} onOpen={onOpen} />}
         <PrimaryButton t={t} team={team} onOpen={onOpen} say={say} />
       </div>

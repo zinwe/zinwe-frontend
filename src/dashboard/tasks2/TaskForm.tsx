@@ -4,6 +4,8 @@ import { newClientId } from "../../lib/api/taskCreateBody";
 import { clock, dayAt, dayDiff, dayWords, dueDay, dueIso, groupIn, keyOf, memberIdOf, namesOf, personIn, type Directory, type TTask } from "./engine";
 import { avStyle } from "./actions";
 import { Av, IcCal, IcChat, IcChev, IcClock, IcClose, IcGroup, IcPerson, IcPlus, IcTick, type Say, type TaskPrefill } from "./parts";
+import { FilesField, type ReadyFile } from "./TaskFiles";
+import { useAttach } from "../chat/useAttach";
 import type { TeamTasks } from "./useTeamTasks";
 
 interface FStep {
@@ -124,6 +126,10 @@ export function TaskForm({
   const titleRef = useRef<HTMLInputElement>(null);
   // One id per opened sheet: a double tap or a retry after a lost answer makes one task (tasks §6.5).
   const clientId = useRef(newClientId());
+  // TASK-07: files picked for the new task. They are kept in this browser and registered when Send is pressed; a
+  // registered file waits in `ready` until the task is made, so a retry never asks for them twice.
+  const attach = useAttach();
+  const [ready, setReady] = useState<ReadyFile[]>([]);
   useEffect(() => {
     if (!editing) titleRef.current?.focus();
   }, [editing]);
@@ -164,7 +170,7 @@ export function TaskForm({
   const send = async () => {
     if (!f.title.trim()) return set({ err: "Write what needs doing." });
     if (!keys.length) return set({ err: "Pick who gets it." });
-    if (busy) return;
+    if (busy || attach.busy) return;
     setBusy(true);
     const steps = f.steps.map((s) => ({ ...(s.id != null ? { id: s.id } : {}), title: s.text, owner_id: memberIdOf(s.owner, dir) }));
     const due_at = dueIso(f.d, f.time, now);
@@ -185,6 +191,26 @@ export function TaskForm({
         return;
       }
       const g = postGroup;
+      let fileIds = ready;
+      if (attach.has) {
+        // The tray posts its files in order, so the n-th call is the n-th waiting file (names can repeat: image.png twice).
+        const waiting = attach.items.filter((it) => !it.posted);
+        let n = 0;
+        const made = await attach.send(
+          async (id, _caption, _last, name) => {
+            const file = waiting[n]?.file;
+            n += 1;
+            return { id, name, size: file?.size ?? 0, mime: file?.type ?? "" };
+          },
+          { caption: "", chat: `Task: ${f.title.trim()}` },
+        );
+        if (!made) {
+          set({ err: "A file didn’t go. Fix it above or remove it, then send again." });
+          return;
+        }
+        fileIds = [...ready, ...made];
+        setReady(fileIds);
+      }
       const saved = await team.act.create({
         title: f.title.trim(),
         note: f.details,
@@ -200,6 +226,7 @@ export function TaskForm({
         steps,
         ...(f.source ? { source: { kind: f.source.kind, id: f.source.id, url: f.source.url } } : {}),
         client_id: clientId.current,
+        ...(fileIds.length ? { attachment_ids: fileIds.map((x) => x.id) } : {}),
       });
       say?.(`Sent to ${namesOf(dir, keys)}.`);
       onSent?.(saved);
@@ -537,6 +564,7 @@ export function TaskForm({
             </label>
             <textarea id="tv-fd" className="tv-ta" placeholder="Links, files, anything that helps" maxLength={1000} value={f.details} onChange={(e) => set({ details: e.target.value })} />
           </div>
+          {!editing ? <FilesField attach={attach} ready={ready} onUnready={(id) => setReady((r) => r.filter((x) => x.id !== id))} onRetry={() => void send()} say={say ?? (() => undefined)} /> : null}
           {postGroup && !editing ? (
             <button type="button" className="tv-sw" role="switch" aria-checked={f.post} onClick={() => set({ post: !f.post })}>
               <i />
@@ -558,8 +586,8 @@ export function TaskForm({
         <button type="button" className="tv-btn" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="tv-btn pri" disabled={busy} onClick={() => void send()}>
-          {busy ? "Sending…" : sendLbl}
+        <button type="button" className="tv-btn pri" disabled={busy || attach.busy} onClick={() => void send()}>
+          {busy || attach.busy ? "Sending…" : sendLbl}
         </button>
       </div>
     </>

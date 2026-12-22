@@ -24,3 +24,4 @@ export * from "./tasks";
 export * from "./todos";
 export * from "./teamTasks";
 export * from "./push";
+export * from "./tasksV2";

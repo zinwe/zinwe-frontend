@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import type { Say } from "./parts";
 
-/** The toast at the bottom (5 s, optional Undo). */
+/** The toast at the bottom (4.5 s; 3 s with an Undo, DECISIONS D1: "Approved · Undo"). */
 export function useToast(): { say: Say; node: ReactElement | null } {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -9,11 +9,11 @@ export function useToast(): { say: Say; node: ReactElement | null } {
   const say: Say = useCallback((text, undo) => {
     window.clearTimeout(timer.current);
     setToast({ text, undo });
-    timer.current = window.setTimeout(() => setToast(null), undo ? 5000 : 4500);
+    timer.current = window.setTimeout(() => setToast(null), undo ? 3000 : 4500);
   }, []);
   const node = toast ? (
     <div className="tv tv-toast" role="status" aria-live="polite">
-      <span>{toast.text}</span>
+      <span>{toast.undo ? `${toast.text} ·` : toast.text}</span>
       {toast.undo ? (
         <button
           type="button"

@@ -1,5 +1,7 @@
 import { authedRequest } from "./http";
 import { buildTaskCreateBody, buildTaskPatchBody, isMissingRoute, type TaskSource } from "./taskCreateBody";
+import { listAssignedTasks } from "./tasksV2";
+import { listWithFallback } from "./tasksV2Model";
 
 /**
  * v1.4 team tasks (contract: zinwe-wt/_v14/api-v14.md §1, from BRIEF.md §1a). Owner side, token auth.
@@ -64,6 +66,44 @@ export interface TeamTaskActivityJson {
   name?: string;
 }
 
+/** One file on a task (tasks §5, §6.6): the chat FileJSON plus who added it. Read with `taskFilesOf`. */
+export interface TaskAttachmentJson {
+  id: string;
+  name: string;
+  size: number;
+  mime?: string;
+  kind?: string;
+  /** ok · stopped · gone · old (the file model's states). */
+  state?: string;
+  available?: boolean;
+  thumb_url?: string | null;
+  sender?: { name: string; first_name: string };
+  /** `owner` = added from the owner's browser, `member` = from that person's PC. */
+  added_by?: "owner" | "member";
+  by_member_id?: number | null;
+  added_at?: string | null;
+}
+
+/** The viewer's place on the Day board (tasks §6.3). `placed` false = computed from due dates. */
+export interface TaskBoardJson {
+  lane: "today" | "next" | "done";
+  rank: string | null;
+  placed: boolean;
+}
+
+/**
+ * The caller's latest undoable action (tasks §5). A REST answer counts down from `seconds_left` (the server's clock
+ * when it answered), so the PC's clock can't be wrong about it; `seen_at` is the PC time the answer arrived (added
+ * client-side, never sent). Inside a live event the count comes from `until` and the channel's server time instead.
+ */
+export interface TaskUndoJson {
+  activity_id: number;
+  action: string;
+  until: string;
+  seconds_left?: number;
+  seen_at?: number;
+}
+
 export interface TeamTaskJson {
   id: number;
   title: string;
@@ -97,6 +137,12 @@ export interface TeamTaskJson {
   talk_count?: number;
   status_changed_at?: string;
   status_changed_by?: "owner" | "member";
+  /** v1.7 (tasks §5): only on the one task API. */
+  rev?: number;
+  kind?: "assigned" | "personal";
+  attachments?: TaskAttachmentJson[];
+  board?: TaskBoardJson | null;
+  my_undo?: TaskUndoJson | null;
 }
 
 export interface TeamTaskStepInput {
@@ -125,6 +171,8 @@ export interface TeamTaskCreate {
   /** Retry safety: the same id again makes no second task. */
   client_id?: string;
   created_via?: string;
+  /** TASK-07: files this browser registered (POST /api/chat/files/) to attach at once. */
+  attachment_ids?: string[];
 }
 
 export type TeamTaskPatch = Partial<{
@@ -178,8 +226,16 @@ export interface TeamTasksSource {
   copyToChat(task: TeamTaskJson): Promise<void>;
 }
 
-/** GET /api/devices/tasks/?status=all — every task of the account, newest activity first. */
-export function listTeamTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
+/**
+ * Every task of the account, newest activity first. The one task API first (GET /api/tasks/?scope=assigned&status=all:
+ * the same fields plus files, tasks §5); a backend older than v1.7 has no such route (404), so the v1.4 list answers.
+ */
+export async function listTeamTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
+  return listWithFallback(() => listAssignedTasks(signal), () => listTeamTasksLegacy(signal));
+}
+
+/** GET /api/devices/tasks/?status=all — the v1.4 list. */
+export function listTeamTasksLegacy(signal?: AbortSignal): Promise<TeamTaskJson[]> {
   return authedRequest<TeamTaskJson[]>("/api/devices/tasks/", { query: { status: "all" }, signal });
 }
 
@@ -198,7 +254,7 @@ export async function createTeamTask(input: TeamTaskCreate): Promise<TeamTaskJso
 
 /** POST /api/devices/tasks/ — the v1.4 call (one task for one or more people, and its card in the group). */
 export function createTeamTaskLegacy(input: TeamTaskCreate): Promise<TeamTaskJson> {
-  const { due: _due, source: _source, client_id: _clientId, created_via: _via, ...v14 } = input;
+  const { due: _due, source: _source, client_id: _clientId, created_via: _via, attachment_ids: _files, ...v14 } = input;
   return authedRequest<TeamTaskJson>("/api/devices/tasks/", { method: "POST", body: v14 });
 }
 

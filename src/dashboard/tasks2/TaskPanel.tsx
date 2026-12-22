@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { errorMessage, type TeamTaskRepeat } from "../../lib/api";
+import { errorMessage, isAbortError, type TeamTaskRepeat } from "../../lib/api";
 import {
   clock,
   dayWords,
@@ -40,6 +40,7 @@ import {
   type Say,
   type TaskPrefill,
 } from "./parts";
+import { TaskFilesSection } from "./TaskFiles";
 import { TaskForm } from "./TaskForm";
 import { useTaskChat, type TeamTasks } from "./useTeamTasks";
 
@@ -128,6 +129,38 @@ export function TaskPanel({
   }
 
   const t = shown != null ? team.byId(shown) : undefined;
+
+  // L73(3): a task the team list doesn't hold (a notification or a link to a personal / older task) is fetched by id
+  // (GET /api/tasks/<id>/); when it isn't there, the panel closes with a line instead of staying blank.
+  const calls = useRef({ say, onClose });
+  useEffect(() => {
+    calls.current = { say, onClose };
+  });
+  // A list that failed to load must not leave the dialog on "Opening the task…": ask for the one task by id anyway.
+  const listReady = team.tasks !== undefined || team.error != null;
+  const fetchOne = team.act.fetchOne;
+  const lookFor = mode.kind === "create" || t ? null : shown;
+  useEffect(() => {
+    if (lookFor == null || !listReady) return;
+    let live = true;
+    const ctrl = new AbortController();
+    fetchOne(lookFor, ctrl.signal).then(
+      (one) => {
+        if (!live || one) return;
+        calls.current.say("That task isn’t here any more.");
+        calls.current.onClose();
+      },
+      (err: unknown) => {
+        if (!live || isAbortError(err)) return;
+        calls.current.say(errorMessage(err));
+        calls.current.onClose();
+      },
+    );
+    return () => {
+      live = false;
+      ctrl.abort();
+    };
+  }, [lookFor, listReady, fetchOne]);
   const chat = useTaskChat(team, t?.id ?? null, tab === "chat" && mode.kind === "view");
   const msgsRef = useRef<HTMLDivElement>(null);
   const nLines = chat.lines?.length ?? 0;
@@ -141,13 +174,13 @@ export function TaskPanel({
   const { dir, now } = team;
 
   if (mode.kind !== "view" || !t) {
-    if (mode.kind === "view") return null; // the task is gone (or not loaded yet)
-    if (mode.kind === "edit" && !t) {
-      // Edit needs the task: never open a blank new-task form under "Edit task" (it would save blanks or make a copy).
+    if (mode.kind !== "create" && !t) {
+      // The task isn't loaded (yet): the shell below while it is fetched. Edit never opens a blank new-task form (it
+      // would save blanks or make a copy).
       return (
         <div className="tv">
           <button type="button" className="tv-scrim" aria-label="Close" tabIndex={-1} onClick={onClose} />
-          <aside ref={panelRef} tabIndex={-1} className="tv-panel" role="dialog" aria-modal="true" aria-label="Edit task" aria-busy="true" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+          <aside ref={panelRef} tabIndex={-1} className="tv-panel" role="dialog" aria-modal="true" aria-label={mode.kind === "edit" ? "Edit task" : "Task"} aria-busy="true" onKeyDown={(e) => e.key === "Escape" && onClose()}>
             <p style={{ padding: 24, color: "#6B6B6B" }}>Opening the task…</p>
             <button type="button" className="tv-btn" style={{ margin: "0 24px" }} onClick={onClose}>
               Close
@@ -728,6 +761,8 @@ export function TaskPanel({
                 )
               ) : null}
             </section>
+
+            <TaskFilesSection key={t.id} task={t} team={team} say={say} closed={closed} />
 
             {t.details ? (
               <section className="tv-sec" aria-label="Details">
