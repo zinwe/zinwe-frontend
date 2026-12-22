@@ -1,6 +1,7 @@
 import { authedRequest } from "./http";
 import { buildTaskCreateBody, buildTaskPatchBody, isMissingRoute, type TaskSource } from "./taskCreateBody";
 import { listAssignedTasks } from "./tasksV2";
+import { listWithFallback } from "./tasksV2Model";
 
 /**
  * v1.4 team tasks (contract: zinwe-wt/_v14/api-v14.md §1, from BRIEF.md §1a). Owner side, token auth.
@@ -90,12 +91,17 @@ export interface TaskBoardJson {
   placed: boolean;
 }
 
-/** The caller's latest undoable action (tasks §5); count down from `until`, not from `seconds_left`. */
+/**
+ * The caller's latest undoable action (tasks §5). A REST answer counts down from `seconds_left` (the server's clock
+ * when it answered), so the PC's clock can't be wrong about it; `seen_at` is the PC time the answer arrived (added
+ * client-side, never sent). Inside a live event the count comes from `until` and the channel's server time instead.
+ */
 export interface TaskUndoJson {
   activity_id: number;
   action: string;
   until: string;
   seconds_left?: number;
+  seen_at?: number;
 }
 
 export interface TeamTaskJson {
@@ -225,12 +231,7 @@ export interface TeamTasksSource {
  * the same fields plus files, tasks §5); a backend older than v1.7 has no such route (404), so the v1.4 list answers.
  */
 export async function listTeamTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
-  try {
-    return await listAssignedTasks(signal);
-  } catch (err) {
-    if (!isMissingRoute(err)) throw err;
-    return listTeamTasksLegacy(signal);
-  }
+  return listWithFallback(() => listAssignedTasks(signal), () => listTeamTasksLegacy(signal));
 }
 
 /** GET /api/devices/tasks/?status=all — the v1.4 list. */

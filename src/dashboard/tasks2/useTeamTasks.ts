@@ -16,6 +16,7 @@ import {
   type TeamTaskPatch,
   type TeamTasksSource,
 } from "../../lib/api";
+import { acceptFetched, refreshFetched } from "../../lib/api/tasksV2Model";
 import { SAMPLES_ON } from "../fixtures";
 import { SAMPLE_OWNER_NAME, sampleMembers, TASKS_CHANGED, teamTasksSample, teamTasksSampleForced } from "../fixtures/teamTasks";
 import { useShell } from "../shell/shellContext";
@@ -93,7 +94,11 @@ export interface TeamTaskActions {
   detach(id: number, fileId: string): Promise<TTask>;
   /** TASK-05: take back the owner's last undoable action on this task (Approved · Undo). */
   undo(id: number, activityId?: number | null): Promise<TTask>;
-  /** L73(3): GET /api/tasks/<id>/ for a task the list doesn't hold; it joins the list. Resolves null when it isn't there. */
+  /**
+   * L73(3): GET /api/tasks/<id>/ for a task the list doesn't hold; `byId` finds it while the panel shows it, apart from
+   * `tasks` (a member's personal task the server lets the owner read never joins the owner's lists: null). Resolves
+   * null when it isn't there.
+   */
   fetchOne(id: number, signal?: AbortSignal): Promise<TTask | null>;
 }
 
@@ -123,13 +128,18 @@ export interface TeamTasks {
 export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, members }: { enabled?: boolean; pollMs?: number; members?: Member[] } = {}): TeamTasks {
   const shell = useShell();
   const { user } = useAuth();
-  /** Tasks opened by id that the list doesn't hold (L73(3)); every load keeps them. */
-  const extraRef = useRef(new Map<number, TeamTaskJson>());
+  /** Tasks opened by id that the list doesn't hold (L73(3)), for the panel only: never part of `tasks`. */
+  const fetchedRef = useRef(new Map<number, TeamTaskJson>());
+  const [fetched, setFetched] = useState<TeamTaskJson[]>([]);
   const load = useCallback(
     async (signal: AbortSignal): Promise<Raw> => {
       if (!enabled) return { at: Date.now(), tasks: [], groups: [], sample: false };
-      const listed = await listFromSource(signal);
-      const tasks = extraRef.current.size ? [...listed, ...[...extraRef.current.values()].filter((x) => !listed.some((t) => t.id === x.id))] : listed;
+      const tasks = await listFromSource(signal);
+      if (fetchedRef.current.size) {
+        // Drop what the list holds now, ask again for the rest (deleted, or closed to the owner, leaves).
+        await refreshFetched(fetchedRef.current, tasks, (id) => getTaskById(id, signal));
+        if (!signal.aborted) setFetched([...fetchedRef.current.values()]);
+      }
       const groups = await sourceNow()
         .groups(signal)
         .catch(() => []);
@@ -202,12 +212,13 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
       fetchOne: async (id, signal) => {
         if (sampleNow()) return null;
         try {
-          const one = await getTaskById(id, signal);
-          // Kept apart from the list: a later load adds it back, and no "changed" event fires (that would reload,
-          // drop it, and fetch it again).
-          extraRef.current.set(one.id, one);
-          const cur = rawRef.current;
-          if (cur) setData({ ...cur, tasks: cur.tasks.some((t) => t.id === one.id) ? cur.tasks.map((t) => (t.id === one.id ? one : t)) : [...cur.tasks, one] });
+          const one = acceptFetched(await getTaskById(id, signal));
+          if (!one) return null;
+          // Kept apart from the list, and no "changed" event (that would reload and fetch it again).
+          if (!rawRef.current?.tasks.some((t) => t.id === one.id)) {
+            fetchedRef.current.set(one.id, one);
+            setFetched([...fetchedRef.current.values()]);
+          }
           return toTask(one, dirRef.current, Date.now());
         } catch (err) {
           if (err instanceof ApiError && (err.kind === "not_found" || err.kind === "forbidden")) return null;
@@ -225,7 +236,15 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
     [put, setData],
   );
 
-  const byId = useCallback((id: number) => tasks?.find((t) => t.id === id), [tasks]);
+  const byId = useCallback(
+    (id: number) => {
+      const listed = tasks?.find((t) => t.id === id);
+      if (listed) return listed;
+      const held = fetched.find((t) => t.id === id);
+      return held ? toTask(held, dir, now) : undefined;
+    },
+    [tasks, fetched, dir, now],
+  );
   return {
     tasks,
     dir,

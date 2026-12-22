@@ -35,14 +35,14 @@ export function taskFilesOf(raw: Pick<TeamTaskJson, "attachments"> | null | unde
   return out;
 }
 
-/** How many files the strip shows next to a card or row (the paperclip count). */
-export function fileCount(raw: Pick<TeamTaskJson, "attachments"> | null | undefined): number {
-  return raw?.attachments?.length ?? 0;
-}
-
-/** Files that still count toward the 20. */
+/** Files that still count toward the 20 (still shared). */
 export function liveFileCount(files: readonly TaskFile[]): number {
   return files.filter((f) => f.state === "ok").length;
+}
+
+/** The paperclip count next to a card or row: the files still shared, the same count the 20 cap uses. */
+export function fileCount(raw: Pick<TeamTaskJson, "attachments"> | null | undefined): number {
+  return liveFileCount(taskFilesOf(raw));
 }
 
 /** Room left for new files. */
@@ -68,9 +68,11 @@ export function fileLine(f: TaskFile, ctx: FileLineCtx): string {
   if (f.state === "stopped" || f.state === "gone") return `${size} · ${from} · ${FILE_COPY.notShared}`;
   if (f.state === "old") return `${size} · ${from} · Kept for 30 days, so it is no longer available.`;
   if (mine) return `${size} · ${from} · Opens while Zinwe is open here`;
-  const name = ctx.first || "their";
-  return ctx.off ? `${size} · ${from} · ${name}’s PC is off. Opens when it is on again` : `${size} · ${from} · Opens while ${name}’s PC is on`;
+  const pc = ctx.first ? `${ctx.first}’s PC` : "the sender’s PC";
+  return ctx.off ? `${size} · ${from} · ${capitalise(pc)} is off. Opens when it is on again` : `${size} · ${from} · Opens while ${pc} is on`;
 }
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The Open button can be pressed: the file is still shared. */
 export function fileOpenable(f: TaskFile): boolean {

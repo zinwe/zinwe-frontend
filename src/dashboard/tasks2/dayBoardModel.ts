@@ -82,9 +82,18 @@ export function afterIdFor(laneIds: readonly number[], movedId: number, overId: 
   return upperHalf ? (at === 0 ? null : ids[at - 1]) : ids[at];
 }
 
-/** Seconds left on the owner's undo, counted from the server's `until` against the page's clock (tasks §5). */
+/**
+ * Seconds left on the owner's undo. A REST answer counts down from `seconds_left` (the server's clock when it
+ * answered) by the time since it arrived here (`seen_at`), so a PC with a wrong clock still shows the right time
+ * (tasks §5). Without them (an older answer) it falls back to `until` against the PC clock.
+ */
 export function undoSecondsLeft(t: Pick<TeamTaskJson, "my_undo">, now: number): number {
-  const until = t.my_undo?.until ? Date.parse(t.my_undo.until) : NaN;
+  const u = t.my_undo;
+  if (!u) return 0;
+  if (typeof u.seconds_left === "number" && Number.isFinite(u.seconds_left) && typeof u.seen_at === "number") {
+    return Math.max(0, Math.ceil(u.seconds_left - (now - u.seen_at) / 1000));
+  }
+  const until = u.until ? Date.parse(u.until) : NaN;
   if (!Number.isFinite(until)) return 0;
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
@@ -95,12 +104,31 @@ export function undoClock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** The "left out" line under a board the server cut short (`truncated`, tasks C34/C35). */
-export const MORE_LINE = "More tasks are not shown here: the board holds the newest 500 open and the latest 100 done today. Use List to see every task.";
+/**
+ * The caps the board's "left out" line names. They are the server's (tasks C34/C35, backend DAY_BOARD_MAX /
+ * DAY_BOARD_DONE_MAX; tests/v17-day-files.test.ts pins them to the contract): change both together.
+ */
+export const BOARD_OPEN_CAP = 500;
+export const BOARD_DONE_CAP = 100;
 
-/** "25 tasks on your day. ..." */
-export function dayHint(n: number): string {
-  return `${n} ${n === 1 ? "task" : "tasks"} on your day. Drag a task to plan it, or use its Move button. Done approves it. Moving a task never changes its due date.`;
+/** The "left out" line under a board the server cut short (`truncated`, tasks C34/C35). */
+export const MORE_LINE = `More tasks are not shown here: the board holds the newest ${BOARD_OPEN_CAP} open and the latest ${BOARD_DONE_CAP} done today. Use List to see every task.`;
+
+/** "25 tasks on your day. ..." The phone has no drag: it says to use the Move button. */
+export function dayHint(n: number, phone = false): string {
+  const count = `${n} ${n === 1 ? "task" : "tasks"} on your day.`;
+  const how = phone ? "Use a task’s Move button to plan it." : "Drag a task to plan it, or use its Move button.";
+  return `${count} ${how} Done approves it. Moving a task never changes its due date.`;
+}
+
+/**
+ * Where a drop on a lane's empty area, or a Move-menu choice, puts the tile: at the END of the lane, i.e. after the
+ * last placed tile (null when the lane has none, which the server reads as first). Done takes no position.
+ */
+export function endAfterId(lane: DayLane, laneTasks: readonly TeamTaskJson[], movedId: number): number | null {
+  if (lane === "done") return null;
+  const placed = laneTasks.filter((t) => t.id !== movedId && boardOf(t).placed);
+  return placed.length ? placed[placed.length - 1].id : null;
 }
 
 /** What a failed move says: the server's own words, else one plain line. */

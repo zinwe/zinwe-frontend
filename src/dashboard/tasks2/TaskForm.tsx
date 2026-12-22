@@ -193,13 +193,22 @@ export function TaskForm({
       const g = postGroup;
       let fileIds = ready;
       if (attach.has) {
-        const made = await attach.send(async (id, _caption, _last, name) => ({ id, name }), { caption: "", chat: `Task: ${f.title.trim()}` });
+        // The tray posts its files in order, so the n-th call is the n-th waiting file (names can repeat: image.png twice).
+        const waiting = attach.items.filter((it) => !it.posted);
+        let n = 0;
+        const made = await attach.send(
+          async (id, _caption, _last, name) => {
+            const file = waiting[n]?.file;
+            n += 1;
+            return { id, name, size: file?.size ?? 0, mime: file?.type ?? "" };
+          },
+          { caption: "", chat: `Task: ${f.title.trim()}` },
+        );
         if (!made) {
           set({ err: "A file didn’t go. Fix it above or remove it, then send again." });
           return;
         }
-        const sizes = new Map(attach.items.map((it) => [it.file.name, it.file]));
-        fileIds = [...ready, ...made.map((m) => ({ id: m.id, name: m.name, size: sizes.get(m.name)?.size ?? 0, mime: sizes.get(m.name)?.type ?? "" }))];
+        fileIds = [...ready, ...made];
         setReady(fileIds);
       }
       const saved = await team.act.create({

@@ -69,7 +69,7 @@ test("afterIdFor: upper half = before the tile, lower half = after it, off a til
   assert.equal(afterIdFor(lane, 11, 12, true), 10);
 });
 
-test("undo: counts down from the server's `until`, never below zero", () => {
+test("undo: with no seconds_left it counts down from `until`, never below zero", () => {
   const t = { my_undo: { activity_id: 5, action: "approve", until: "2026-12-12T10:05:00Z", seconds_left: 252 } };
   const at = Date.parse("2026-12-12T10:00:28Z");
   assert.equal(undoSecondsLeft(t, at), 272);

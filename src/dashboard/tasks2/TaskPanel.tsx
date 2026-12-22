@@ -136,7 +136,8 @@ export function TaskPanel({
   useEffect(() => {
     calls.current = { say, onClose };
   });
-  const listReady = team.tasks !== undefined;
+  // A list that failed to load must not leave the dialog on "Opening the task…": ask for the one task by id anyway.
+  const listReady = team.tasks !== undefined || team.error != null;
   const fetchOne = team.act.fetchOne;
   const lookFor = mode.kind === "create" || t ? null : shown;
   useEffect(() => {

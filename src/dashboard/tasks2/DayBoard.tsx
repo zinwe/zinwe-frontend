@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
 import { errorMessage, loadDayBoard, placeTask, type DayBoardAnswer, type TeamTaskJson } from "../../lib/api";
 import { EmptyBlock, ErrorBlock, Sk } from "../ui/States";
 import { useResource } from "../useResource";
@@ -8,6 +8,7 @@ import {
   boardOf,
   computedLane,
   dayHint,
+  endAfterId,
   DAY_LANES,
   layoutDay,
   MORE_LINE,
@@ -24,6 +25,9 @@ import { TEAM_TASKS_CHANGED, teamTasksChanged, type TeamTasks } from "./useTeamT
 
 /** How often the board asks again while it is on screen (a teammate's tap moves a tile). */
 export const DAY_BOARD_POLL_MS = 15_000;
+
+/** The PC clock, read outside render (the countdown ticks and the move handler). */
+const wallClock = (): number => Date.now();
 
 const GRIP = "M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01";
 const MOVE = "M7 8 3 12l4 4M17 8l4 4-4 4M3 12h18";
@@ -80,12 +84,8 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
   const [plan, setPlan] = useState<Record<number, { lane: DayLane; rank: string }>>({});
   const busy = useRef(false);
 
-  // The countdown on a Done tile's Undo chip.
+  // The countdown on a Done tile's Undo chip: the clock only runs while a chip is counting.
   const [tick, setTick] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setTick(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
   const clock = Math.max(tick, now);
 
   const server = res.data;
@@ -103,6 +103,25 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     }
     return out;
   }, [server, team.tasks, now, plan]);
+
+  /** When the last Undo chip runs out (PC time): the answer's arrival + its seconds_left. 0 = none counting. */
+  const undoUntil = useMemo(
+    () => (rawTasks ?? []).reduce((m, r) => (boardOf(r).lane === "done" && r.my_undo?.seen_at != null ? Math.max(m, r.my_undo.seen_at + (r.my_undo.seconds_left ?? 0) * 1000) : m), 0),
+    [rawTasks],
+  );
+  useEffect(() => {
+    if (undoUntil <= wallClock()) return;
+    const refresh = () => setTick(wallClock());
+    const first = window.setTimeout(refresh, 0);
+    const id = window.setInterval(() => {
+      refresh();
+      if (wallClock() >= undoUntil) window.clearInterval(id);
+    }, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, [undoUntil]);
 
   const tiles = useMemo(() => {
     const byId = new Map<number, Tile>();
@@ -141,7 +160,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     setMenu(null);
     if (from === lane && lane === "done") return;
     busy.current = true;
-    const left = undoSecondsLeft(tile.raw, clock);
+    const left = undoSecondsLeft(tile.raw, wallClock());
     setPending({ id, lane, afterId });
     try {
       if (fallback) {
@@ -185,6 +204,36 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     }
   };
 
+  /** Close the Move menu; `refocus` hands the focus back to its Move button (keyboard use). */
+  const closeMenu = (id: number, refocus: boolean) => {
+    setMenu(null);
+    if (refocus) window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-mv="${id}"]`)?.focus());
+  };
+  const menuKey = (e: KeyboardEvent<HTMLElement>, id: number) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const go = (i: number) => {
+      e.preventDefault();
+      items[(i + items.length) % items.length]?.focus();
+    };
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") go(at < 0 ? items.length - 1 : at - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(items.length - 1);
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu(id, true);
+    } else if (e.key === "Tab") closeMenu(id, false);
+  };
+  // The Move menu takes the focus when it opens, so the arrow keys and Escape reach it.
+  useEffect(() => {
+    if (menu != null) document.querySelector<HTMLElement>(`[data-menu="${menu}"] [role="menuitem"]`)?.focus();
+  }, [menu]);
+  /** After a move from the menu: the focus goes to the tile where it landed (or its Move button when it is hidden). */
+  const landOn = (id: number) =>
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-tile="${id}"] .t7-tile__b`) ?? document.querySelector<HTMLElement>(`[data-lane] button`))?.focus()));
+
   const dropOn = (e: DragEvent<HTMLElement>, lane: DayLane, overId: number | null) => {
     e.preventDefault();
     e.stopPropagation();
@@ -196,7 +245,8 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
       upper = e.clientY < box.top + box.height / 2;
     }
     const ids = lanes[lane].map((r) => r.id);
-    void move(id, lane, lane === "done" ? null : afterIdFor(ids, id, overId, upper));
+    // A drop on the lane's empty area lands at the end of the lane; on a tile, above or below it.
+    void move(id, lane, lane === "done" ? null : overId == null ? endAfterId(lane, lanes[lane], id) : afterIdFor(ids, id, overId, upper));
   };
 
   if (res.error && server === undefined) {
@@ -233,6 +283,17 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     );
   }
 
+  /** Phone lane tabs: Left / Right / Home / End move between them (roving focus). */
+  const tabKey = (e: KeyboardEvent<HTMLElement>) => {
+    const keys = DAY_LANES.map((l) => l.key);
+    const at = keys.indexOf(tab);
+    const to = e.key === "ArrowRight" ? (at + 1) % keys.length : e.key === "ArrowLeft" ? (at + keys.length - 1) % keys.length : e.key === "Home" ? 0 : e.key === "End" ? keys.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    setTab(keys[to]);
+    window.requestAnimationFrame(() => document.getElementById(`t7-tab-${keys[to]}`)?.focus());
+  };
+
   const tile = (x: Tile, lane: DayLane): ReactElement => {
     const t = x.task;
     const h = happen(t, dir, now);
@@ -244,6 +305,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
       <div
         key={t.id}
         className="t7-tile"
+        data-tile={t.id}
         data-drag={drag === t.id ? "true" : "false"}
         data-tone={h.tone === "red" || h.tone === "needs" || h.tone === "ok" ? h.tone : "none"}
         draggable={!phone}
@@ -290,20 +352,23 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
             {`Undo ${undoClock(left)}`}
           </button>
         ) : null}
-        <button type="button" className="t7-mv" aria-label={`Move ${t.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setMenu(open ? null : t.id)}>
+        <button type="button" className="t7-mv" data-mv={t.id} aria-label={`Move ${t.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? closeMenu(t.id, true) : setMenu(t.id))}>
           <Glyph d={MOVE} size={15} />
         </button>
         {open ? (
           <>
             <button type="button" className="t7-scrim" tabIndex={-1} aria-label="Close menu" onClick={() => setMenu(null)} />
-            <div className="tv-menu" role="menu" aria-label={`Move ${t.title}`} onKeyDown={(e) => e.key === "Escape" && setMenu(null)}>
+            <div className="tv-menu" role="menu" aria-label={`Move ${t.title}`} data-menu={t.id} onKeyDown={(e) => menuKey(e, t.id)}>
               <span className="tv-menu__h">Move to</span>
               {others.map((l) => (
                 <button
                   key={l.key}
                   type="button"
                   role="menuitem"
-                  onClick={() => void move(t.id, l.key, null)}
+                  onClick={() => {
+                    void move(t.id, l.key, endAfterId(l.key, lanes[l.key], t.id));
+                    landOn(t.id);
+                  }}
                 >
                   <span>
                     <b>{l.label}</b>
@@ -320,17 +385,26 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
 
   return (
     <div className="t7-board">
-      <p className="t7-dayhint">{dayHint(total)}</p>
+      <p className="t7-dayhint">{dayHint(total, phone)}</p>
       {phone ? (
-        <div className="t7-tabs" role="tablist" aria-label="Day lanes">
+        <div className="t7-tabs" role="tablist" aria-label="Day lanes" onKeyDown={tabKey}>
           {DAY_LANES.map((l) => (
-            <button key={l.key} type="button" role="tab" aria-selected={tab === l.key} aria-pressed={tab === l.key} onClick={() => setTab(l.key)}>
+            <button
+              key={l.key}
+              type="button"
+              role="tab"
+              id={`t7-tab-${l.key}`}
+              aria-controls="t7-lanes"
+              aria-selected={tab === l.key}
+              tabIndex={tab === l.key ? 0 : -1}
+              onClick={() => setTab(l.key)}
+            >
               {l.label} <small>{counts[l.key]}</small>
             </button>
           ))}
         </div>
       ) : null}
-      <div className="t7-day">
+      <div className="t7-day" id="t7-lanes" {...(phone ? { role: "tabpanel", "aria-labelledby": `t7-tab-${tab}` } : {})}>
         {DAY_LANES.filter((l) => !phone || l.key === tab).map((l) => {
           const rows = shown(l.key);
           const target = over === l.key && drag != null && laneOf(drag) !== l.key;
