@@ -15,6 +15,7 @@ import {
 import { SAMPLES_ON } from "../fixtures";
 import { SAMPLE_OWNER_NAME, sampleMembers, TASKS_CHANGED, teamTasksSample, teamTasksSampleForced } from "../fixtures/teamTasks";
 import { useShell } from "../shell/shellContext";
+import { TOPIC_TASKS, taskTopic } from "../live/topics";
 import { useResource } from "../useResource";
 import { buildDirectory, needsYou, toTask, type Directory, type TTask } from "./engine";
 
@@ -122,7 +123,7 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
     },
     [enabled],
   );
-  const res = useResource(load, { pollMs: enabled ? pollMs : undefined });
+  const res = useResource(load, { pollMs: enabled ? pollMs : undefined, live: enabled ? [TOPIC_TASKS] : undefined });
   const { reload, setData } = res;
   useEffect(() => {
     window.addEventListener(TASKS_CHANGED, reload);
@@ -211,7 +212,11 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
 export function useTaskChat(team: TeamTasks, id: number | null, open: boolean) {
   const { act } = team;
   const load = useCallback((signal: AbortSignal) => (id == null || !open ? Promise.resolve([] as TaskChatLineJson[]) : act.chat(id, signal)), [act, id, open]);
-  const lines = useResource(load, { pollMs: open && id != null ? TASK_CHAT_POLL_MS : undefined, resetKey: id ?? 0 });
+  const lines = useResource(load, {
+    pollMs: open && id != null ? TASK_CHAT_POLL_MS : undefined,
+    resetKey: id ?? 0,
+    live: open && id != null ? [taskTopic(id)] : undefined,
+  });
   const count = lines.data?.length ?? 0;
   useEffect(() => {
     if (open && id != null) void act.read(id).catch(() => undefined);

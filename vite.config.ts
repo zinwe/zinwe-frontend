@@ -7,10 +7,13 @@ import { seoPages } from './build/seoPages.ts'
 // (no CORS needed locally). In production set VITE_API_BASE_URL instead.
 // ZINWE_API_PROXY points the dev / preview proxy at another local backend (e.g. a worktree's on :8010).
 const backend = { target: process.env.ZINWE_API_PROXY ?? 'http://127.0.0.1:8000', changeOrigin: true }
+// CHAT-02: the live channel (socket /live/ws, long-poll /live/poll) is its own process (ZINWE_LIVE_PORT, 8200 locally).
+const live = { target: process.env.ZINWE_LIVE_PROXY ?? 'http://127.0.0.1:8200', changeOrigin: true, ws: true }
 
 // /robots.txt and the sitemaps also come from Django (zinwe-backend z_main/seo.py), as nginx does on the servers.
 const apiProxy = {
   '/api': backend,
+  '/live': live,
   '/robots.txt': backend,
   '/sitemap.xml': backend,
   '/sitemap-pages.xml': backend,

@@ -7,6 +7,7 @@ import { todoView } from "../tasks/useMemberTodos";
 import { taskActions } from "../tasks/useTasks";
 import { TASK_SHORT, todayIso, type TaskView } from "../tasks/types";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
+import { TOPIC_TASKS } from "../live/topics";
 import { useResource } from "../useResource";
 
 /*
@@ -75,7 +76,7 @@ export function PersonTasks({
   onOpenChat: () => void;
 }): ReactElement {
   const loadTodos = useCallback((signal: AbortSignal) => listTodos({ member: p.memberId }, signal), [p.memberId]);
-  const todos = useResource(loadTodos, { pollMs: 60_000 });
+  const todos = useResource(loadTodos, { pollMs: 60_000, live: [TOPIC_TASKS] });
   const all = [...tasks, ...(todos.data ?? []).map(todoView)];
 
   const [quick, setQuick] = useState<Quick | null>(null);

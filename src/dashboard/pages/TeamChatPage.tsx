@@ -40,6 +40,9 @@ import { useTasks } from "../tasks/useTasks";
 import { QuickAdd, TaskCard, TaskPanel, useTeamTasks, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2";
 import { EmptyBlock, ErrorBlock, SkRows } from "../ui/States";
 import { clockTime } from "../ui/time";
+import { useLiveRefresh } from "../live/hub";
+import { adminRoom, adminTopic, groupRoom, groupTopic } from "../live/topics";
+import { ReconnectingBar, TypingLine } from "../chat/LiveBits";
 import { useResource } from "../useResource";
 import "../../styles/dash13/tasks.css";
 import "../../styles/dash13/chat.css";
@@ -368,13 +371,12 @@ function ChatPageContent(): ReactElement {
     else if (todoId > 0 && selected) setThreadOf(-todoId);
   }
 
-  // Keep the open conversation fresh while the tab is visible.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") setThreadKey((k) => k + 1);
-    }, CHAT_POLL_MS);
-    return () => window.clearInterval(id);
-  }, []);
+  // Keep the open conversation fresh: live events for it (CHAT-02), and today's 15 s poll when the channel is down or off
+  // (stretched to a 5 min safety poll while it is healthy).
+  const refreshThread = useCallback(() => setThreadKey((k) => k + 1), [setThreadKey]);
+  const liveTopic = selectedGroup ? groupTopic(selectedGroup.id) : selected ? adminTopic(selected.memberId) : null;
+  const liveRoom = selectedGroup ? groupRoom(selectedGroup.id) : selected ? adminRoom(selected.memberId) : null;
+  useLiveRefresh(refreshThread, CHAT_POLL_MS, liveTopic ? [liveTopic] : [], true);
 
   // Arriving: the shell's lists may be up to a minute old.
   useEffect(() => {
@@ -1056,6 +1058,7 @@ function ChatPageContent(): ReactElement {
                 </button>
               ) : null}
 
+              <ReconnectingBar />
               {isReports ? (
                 <ReportsPane
                   reports={reportList}
@@ -1134,6 +1137,7 @@ function ChatPageContent(): ReactElement {
 
               {isReports ? null : (
                 <>
+                  <TypingLine room={liveRoom} />
                   {quickAdd}
                   {quickAdd ? null : selectedGroup ? (
                     <ChatComposer

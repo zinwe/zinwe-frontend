@@ -18,6 +18,8 @@ import { alertLabel, isConfirmation, isHandled, severityOf } from "../features/e
 import { repeatLabel, type Decision } from "../features/requests";
 import { useNow } from "../time";
 import { groupChatItems } from "./bellGroups";
+import { useLiveRefresh } from "../live/hub";
+import { TOPIC_FEED } from "../live/topics";
 
 /**
  * The bell (v1.3.1): REAL items only, gathered on this browser from the APIs the dashboard already has —
@@ -319,11 +321,7 @@ export function useBellFeed({ userId, members, announcements, chat, work, decide
       });
     };
     void run();
-    const id = window.setInterval(() => void run(), POLL_MS);
-    return () => {
-      controller.abort();
-      window.clearInterval(id);
-    };
+    return () => controller.abort();
   }, [userId, chat, work, round]);
 
   // Between polls a new chat / news item shows as "just now" (it is stamped on the next round).
@@ -366,6 +364,8 @@ export function useBellFeed({ userId, members, announcements, chat, work, decide
   );
 
   const reload = useCallback(() => setRound((r) => r + 1), []);
+  // CHAT-02: refresh on `feed.changed` and the events that add bell items; the minute poll stretches to 5 min while live is healthy.
+  useLiveRefresh(reload, POLL_MS, [TOPIC_FEED], !!userId);
   const unread = items ? items.filter((i) => !i.read).length : 0;
   return useMemo(() => ({ items, unread, failed, markRead, reload }), [items, unread, failed, markRead, reload]);
 }

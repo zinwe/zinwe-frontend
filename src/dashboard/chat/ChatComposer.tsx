@@ -11,6 +11,8 @@ import { AttachButton, SendTray } from "./ChatFiles";
 import { useFileSharing } from "./fileSharing";
 import { changeGroupMessage, postGroupMessage } from "./groupsSource";
 import { dropProps, pasteFile, useAttach } from "./useAttach";
+import { useTypingSender } from "../live/hub";
+import { adminRoom, groupRoom } from "../live/topics";
 import type { ReplyTarget } from "./reply";
 
 type Person = TaskPerson & { memberId: number };
@@ -72,6 +74,8 @@ export function ChatComposer({
   const email = person?.member?.email ?? "their email";
   const tags = tagsFor(null);
   const [text, setText] = useState("");
+  // CHAT-02: the others see "typing…" while the owner writes here (not while editing an old line).
+  useTypingSender(edit ? null : g ? groupRoom(g.id) : person ? adminRoom(person.memberId) : null, text);
   const [tag, setTag] = useState<MessageTag | null>(null);
   const [urgency, setUrgencyState] = useState<Urgency>("info");
   const [delivery, setDelivery] = useState<MessageChannel>("chat");

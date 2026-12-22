@@ -1,0 +1,257 @@
+/**
+ * CHAT-02 (F2): the dashboard's one live channel (F1 client in `src/lib/live/`), shared by every screen.
+ *
+ * AppLayout calls `startLive()` while the owner is signed in. Screens never talk to the client: they
+ *   - `useLiveRefresh(reload, todayMs, topics)`  reload when an event touches `topics`; the poll stretches to 5 min
+ *                                                while the channel is `synced` and goes back to `todayMs` when not
+ *   - `useTypingLine(room)`                      "Priya is typing…" text for a room
+ *   - `useTypingSender(room, hasText)`           tells the others the owner is typing (4 s refresh, `off` on send)
+ *   - `useReconnecting()`                        the "Reconnecting…" bar
+ * An old backend without `/api/live/` never gets past `off`: nothing here changes, polls keep today's rate (§7.3).
+ */
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { attachPageSignals, createBrowserLiveClient, pollIntervalMs } from "../../lib/live/index.ts";
+import type { LiveClient, LiveNote, LiveStatus } from "../../lib/live/index.ts";
+import { getToken } from "../../lib/session";
+import {
+  EMPTY_TYPING,
+  NOT_TYPING,
+  showReconnecting,
+  touches,
+  topicsOf,
+  typingApply,
+  typingNames,
+  typingNextExpiry,
+  typingStep,
+  typingSweep,
+  typingText,
+  type TypingSent,
+  type TypingState,
+} from "./topics.ts";
+
+type NoteListener = (note: LiveNote) => void;
+
+const IDLE_STATUS: LiveStatus = { phase: "idle", transport: "rest", stretchPolls: false, subject: null, cursor: null, reason: null };
+
+let client: LiveClient | null = null;
+let detachSignals: (() => void) | null = null;
+let offNotes: (() => void) | null = null;
+let offStatus: (() => void) | null = null;
+let users = 0;
+let status: LiveStatus = IDLE_STATUS;
+let everSynced = false;
+const noteListeners = new Set<NoteListener>();
+const statusListeners = new Set<() => void>();
+
+let typing: TypingState = EMPTY_TYPING;
+const typingListeners = new Set<() => void>();
+let typingTimer: number | undefined;
+let typingTick = 0;
+
+function emitTyping(): void {
+  typingTick++;
+  for (const l of [...typingListeners]) l();
+}
+
+function armTypingTimer(): void {
+  window.clearTimeout(typingTimer);
+  typingTimer = undefined;
+  const at = typingNextExpiry(typing);
+  if (at === null) return;
+  typingTimer = window.setTimeout(() => {
+    typingTimer = undefined;
+    const swept = typingSweep(typing, Date.now());
+    if (swept !== typing) {
+      typing = swept;
+      emitTyping();
+    }
+    armTypingTimer();
+  }, Math.max(50, at - Date.now() + 20));
+}
+
+function onNote(note: LiveNote): void {
+  if (note.kind === "typing") {
+    typing = typingApply(typing, { room: note.room, by: note.by, state: note.state, expiresIn: note.expiresIn }, Date.now());
+    emitTyping();
+    armTypingTimer();
+    return;
+  }
+  for (const l of [...noteListeners]) {
+    try {
+      l(note);
+    } catch (error) {
+      console.error("[live] screen listener failed", error);
+    }
+  }
+}
+
+function setStatus(next: LiveStatus): void {
+  status = next;
+  if (next.phase === "synced") everSynced = true;
+  for (const l of [...statusListeners]) l();
+}
+
+/** Start the channel (first caller) and return the function that releases it. Safe to call from several places. */
+export function startLive(): () => void {
+  users++;
+  if (!client) {
+    const made = createBrowserLiveClient({
+      authHeader: () => {
+        const token = getToken();
+        return token ? `Token ${token}` : null;
+      },
+    });
+    client = made;
+    offNotes = made.on(onNote);
+    offStatus = made.onStatus(setStatus);
+    detachSignals = attachPageSignals(made);
+    setStatus(made.status);
+    made.start();
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    users--;
+    if (users > 0 || !client) return;
+    detachSignals?.();
+    offNotes?.();
+    offStatus?.();
+    client.stop();
+    client = null;
+    detachSignals = offNotes = offStatus = null;
+    everSynced = false;
+    typing = EMPTY_TYPING;
+    window.clearTimeout(typingTimer);
+    setStatus(IDLE_STATUS);
+  };
+}
+
+/** Hear every event / reload note (not typing). Returns the unsubscribe function. */
+export function subscribeNotes(listener: NoteListener): () => void {
+  noteListeners.add(listener);
+  return () => {
+    noteListeners.delete(listener);
+  };
+}
+
+/** Call `fn` when an event touches one of `topics`, or when the channel (re)synced or asked for a reload. */
+export function subscribeTopics(topics: readonly string[], fn: () => void): () => void {
+  return subscribeNotes((note) => {
+    if (note.kind === "event") {
+      if (touches(topics, topicsOf(note.event.type, note.event.data))) fn();
+    } else if (note.kind === "synced" || note.kind === "reload") {
+      fn();
+    }
+  });
+}
+
+function subscribeStatus(fn: () => void): () => void {
+  statusListeners.add(fn);
+  return () => {
+    statusListeners.delete(fn);
+  };
+}
+
+export function useLiveStatus(): LiveStatus {
+  return useSyncExternalStore(subscribeStatus, () => status, () => IDLE_STATUS);
+}
+
+/** True while the channel worked in this tab and is down past the grace: the "Reconnecting…" bar. */
+export function useReconnecting(): boolean {
+  const s = useLiveStatus();
+  return showReconnecting(s, everSynced);
+}
+
+/**
+ * Keep something fresh: run `reload` on an interval (`todayMs`, stretched to 5 min while the channel is healthy) and
+ * whenever an event touches one of `topics`. With `topics` null it only runs the plain interval, unstretched.
+ * Events that arrive while the tab is hidden run `reload` once when it is visible again (today's polls pause there).
+ */
+export function useLiveRefresh(reload: () => void, todayMs: number, topics: readonly string[] | null, enabled = true): void {
+  const ref = useRef(reload);
+  useEffect(() => {
+    ref.current = reload;
+  }, [reload]);
+  const s = useLiveStatus();
+  const ms = todayMs > 0 ? (topics ? pollIntervalMs(todayMs, s) : todayMs) : 0;
+
+  useEffect(() => {
+    if (!enabled || ms <= 0) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") ref.current();
+    }, ms);
+    return () => window.clearInterval(id);
+  }, [enabled, ms]);
+
+  const key = topics ? topics.join("|") : "";
+  useEffect(() => {
+    if (!enabled || !key) return;
+    const watched = key.split("|");
+    let timer: number | undefined;
+    let dirty = false;
+    const fire = () => {
+      if (document.visibilityState !== "visible") {
+        dirty = true;
+        return;
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        ref.current();
+      }, 150);
+    };
+    const off = subscribeTopics(watched, fire);
+    const onVisible = () => {
+      if (dirty && document.visibilityState === "visible") {
+        dirty = false;
+        fire();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearTimeout(timer);
+    };
+  }, [enabled, key]);
+}
+
+function subscribeTyping(fn: () => void): () => void {
+  typingListeners.add(fn);
+  return () => {
+    typingListeners.delete(fn);
+  };
+}
+
+/** The "X is typing…" text for a room, or "" when nobody is. */
+export function useTypingLine(room: string | null): string {
+  useSyncExternalStore(subscribeTyping, () => typingTick, () => 0);
+  return typingLineNow(room);
+}
+
+function typingLineNow(room: string | null): string {
+  return typingText(typingNames(typing, room, Date.now()));
+}
+
+/**
+ * Tell the room the owner is typing: `on` at the first key and again every 4 s while the text keeps changing, `off`
+ * when it empties (send, clear), when the room changes and when the composer goes away (§3.9).
+ */
+export function useTypingSender(room: string | null, text: string): void {
+  const sent = useRef<TypingSent>(NOT_TYPING);
+  const has = text.trim().length > 0;
+  useEffect(() => {
+    const { ops, next } = typingStep(sent.current, room, has, Date.now());
+    sent.current = next;
+    for (const op of ops) client?.typing(op.room, op.state);
+  }, [room, has, text]);
+  useEffect(
+    () => () => {
+      const { ops } = typingStep(sent.current, null, false, Date.now());
+      sent.current = NOT_TYPING;
+      for (const op of ops) client?.typing(op.room, op.state);
+    },
+    [],
+  );
+}

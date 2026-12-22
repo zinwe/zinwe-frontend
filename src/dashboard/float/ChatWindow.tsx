@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cx } from "../../lib/cx";
 import { MemberChatThread } from "../components/MemberChat";
@@ -10,6 +10,9 @@ import { useShell } from "../shell/shellContext";
 import { formatDateTime } from "../time";
 import { ZIcon } from "../ui/ZIcon";
 import type { DockWin } from "./dock";
+import { useLiveRefresh } from "../live/hub";
+import { adminRoom, adminTopic } from "../live/topics";
+import { ReconnectingBar, TypingLine } from "../chat/LiveBits";
 import { MemberAvatar } from "../team/Avatar";
 import { avatarStyle, dotColor, firstNameOf, INHERIT_TINT, initialsOf, statusLine } from "./people";
 
@@ -57,12 +60,9 @@ export function ChatWindow({
   const logRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  // Fresh replies while the window is open.
-  useEffect(() => {
-    if (!expanded) return;
-    const id = window.setInterval(() => setThreadKey((k) => k + 1), 20_000);
-    return () => window.clearInterval(id);
-  }, [expanded]);
+  // Fresh replies while the window is open: live events for this person, else today's 20 s poll.
+  const refreshThread = useCallback(() => setThreadKey((k) => k + 1), [setThreadKey]);
+  useLiveRefresh(refreshThread, 20_000, [adminTopic(person.id)], expanded);
 
   // Keep the newest message in view, and put the cursor in the message box when the window opens.
   useEffect(() => {
@@ -171,10 +171,12 @@ export function ChatWindow({
           </button>
         ) : null}
 
+        <ReconnectingBar />
         <div className="zf-log" ref={logRef}>
           <MemberChatThread member={person} reloadKey={threadKey} online={member?.device?.is_online} />
         </div>
 
+        <TypingLine room={adminRoom(person.id)} />
         <div className="zf-wcomp" onInput={onInput} onKeyDownCapture={onComposerKey} onClickCapture={onComposerClick}>
           {slash ? (
             <div role="listbox" aria-label="Actions" className="zf-slash">

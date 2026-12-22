@@ -24,6 +24,8 @@ import { useEventCounts } from "./features/useEventCounts";
 import type { Decision } from "./features/requests";
 import { DASHBOARD_TOUR, syncTourFlag, tourDone, type TourStep } from "./features/tour";
 import { higherPlans, isUpgradeDone, UpgradeContext } from "./features/upgrade";
+import { startLive } from "./live/hub";
+import { TOPIC_LIST } from "./live/topics";
 import { useResource } from "./useResource";
 import { usePlans } from "../portal/usePlans";
 import { useOwnerNotifications } from "./features/useOwnerNotifications";
@@ -261,10 +263,14 @@ export default function AppLayout(): ReactElement {
   // FR-15: browser notifications for replies, alerts and requests (once switched on: the banner, or Settings → Notifications).
   useOwnerNotifications(true);
 
+  // CHAT-02: the one live channel for the whole dashboard. Lists, threads, tasks and the bell reload from its events;
+  // their polls stretch to 5 min while it is healthy and go back to today's rate when it is down or off (old servers).
+  useEffect(() => startLive(), []);
+
   // The team, with unread replies, for the Chat badge (non-critical: failures just hide it) and the Chat page's tiles:
   // one list, so the two can't disagree. Quicker on the Chat page. The person the owner is reading counts as read.
   const loadMembers = useCallback((signal: AbortSignal) => listMembers(signal), []);
-  const members = useResource(loadMembers, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000 });
+  const members = useResource(loadMembers, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000, live: [TOPIC_LIST] });
   const [openChat, setOpenChat] = useState<number | null>(null);
   const team = useMemo(() => (openChat === null ? members.data : members.data?.map((m) => (m.id === openChat ? { ...m, unread: 0 } : m))), [members.data, openChat]);
   const unread = (team ?? []).reduce((sum, m) => sum + (m.is_active ? (m.unread ?? 0) : 0), 0);
@@ -276,7 +282,7 @@ export default function AppLayout(): ReactElement {
     teamRef.current = members.data;
   }, [members.data]);
   const loadGroupList = useCallback((signal: AbortSignal) => (chatOn ? loadGroups(teamRef.current, signal) : Promise.resolve([])), [chatOn]);
-  const groupsRes = useResource(loadGroupList, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000 });
+  const groupsRes = useResource(loadGroupList, { pollMs: onChatPage ? CHAT_POLL_MS : 60_000, live: [TOPIC_LIST] });
   const reloadGroups = groupsRes.reload;
   const teamArrived = members.data !== undefined;
   useEffect(() => {

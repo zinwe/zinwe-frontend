@@ -3,7 +3,7 @@
  * replies from their Zinwe widget) and the composers. Used by the Team tile's
  * chat dialog and the Team → Chat tab.
  */
-import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import {
   errorMessage,
   getMemberThread,
@@ -28,6 +28,8 @@ import { CHAT_READ_EVENT } from "../features/chatEvents";
 import { formatRelative, useNow } from "../time";
 import { FileBubbleBody } from "../chat/ChatFiles";
 import { DashIcon } from "./DashIcon";
+import { useLiveRefresh } from "../live/hub";
+import { adminTopic } from "../live/topics";
 import { SmartBubble } from "../chat/SmartBubble";
 import { useThreadWindow } from "../chat/useThreadWindow";
 import { TaggedComposer } from "./TaggedComposer";
@@ -109,6 +111,10 @@ export function MemberChatThread({
   const now = useNow(30_000);
   const lastReplyId = useRef<number | null>(null);
   const win = useThreadWindow(thread?.length ?? 0);
+  // CHAT-02: a live event for this person's chat (a reply, a receipt, a deleted card) fetches the thread again.
+  const [liveTick, setLiveTick] = useState(0);
+  const refresh = useCallback(() => setLiveTick((n) => n + 1), []);
+  useLiveRefresh(refresh, 0, [adminTopic(member.id)]);
 
   useEffect(() => {
     let alive = true;
@@ -130,7 +136,7 @@ export function MemberChatThread({
     return () => {
       alive = false;
     };
-  }, [member.id, reloadKey]);
+  }, [member.id, reloadKey, liveTick]);
 
   if (error) {
     return <p className="form__err" role="alert">{error}</p>;

@@ -7,6 +7,8 @@ import { AttachButton, SendTray } from "../chat/ChatFiles";
 import { useFileSharing } from "../chat/fileSharing";
 import { dropProps, pasteFile, useAttach } from "../chat/useAttach";
 import { DashIcon, type DashIconName } from "./DashIcon";
+import { useTypingSender } from "../live/hub";
+import { adminRoom } from "../live/topics";
 
 /**
  * How a note reaches the person: the Zinwe widget on their PC ("chat"), the widget plus their inbox
@@ -195,6 +197,7 @@ export function TaggedComposer({
     if (!deliveryPicked) setDelivery(deliveryFor(next));
   };
   const [text, setText] = useState(startTag ? startTag.draft(first, ctx) : (initialText ?? ""));
+  useTypingSender(adminRoom(person.id), text);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

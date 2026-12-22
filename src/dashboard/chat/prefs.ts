@@ -11,6 +11,8 @@ import {
   withPin,
   type ChatPrefs,
 } from "./prefsModel";
+import { subscribeTopics } from "../live/hub";
+import { TOPIC_PREFS } from "../live/topics";
 
 export { MAX_PINS, type ChatPrefs } from "./prefsModel";
 
@@ -172,9 +174,15 @@ function subscribe(fn: () => void): () => void {
   const onVisible = () => {
     if (document.visibilityState === "visible") load();
   };
+  // CHAT-02 / C47 A1: `chat.prefs` (pins, mutes, marked unread changed on another browser or the phone) fetches them now.
+  const offLive = subscribeTopics([TOPIC_PREFS], () => {
+    loadedAt = 0;
+    load();
+  });
   window.addEventListener("storage", onStorage);
   document.addEventListener("visibilitychange", onVisible);
   return () => {
+    offLive();
     listeners.delete(fn);
     window.removeEventListener("storage", onStorage);
     document.removeEventListener("visibilitychange", onVisible);

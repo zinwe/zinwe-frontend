@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getOwnerFeed } from "../../lib/api";
+import { pollIntervalMs } from "../../lib/live/index.ts";
+import { subscribeTopics, useLiveStatus } from "../live/hub";
+import { TOPIC_FEED } from "../live/topics";
 import { browserNotifyOn, browserNotifySwitchedOff, NOTIFY_SWITCH_EVENT, showNotification, startBrowserNotify } from "./browserNotify";
 
 const POLL_MS = 30_000;
@@ -34,6 +37,9 @@ export function useOwnerNotifications(enabled: boolean): void {
     return () => navigator.serviceWorker.removeEventListener("message", fromWorker);
   }, [enabled, navigate]);
 
+  // CHAT-02: `feed.changed` (and the events that add feed items) fetch at once; the 30 s poll stretches to 5 min while live is healthy.
+  const pollMs = pollIntervalMs(POLL_MS, useLiveStatus());
+
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
@@ -56,13 +62,15 @@ export function useOwnerNotifications(enabled: boolean): void {
       }
     };
     void poll();
-    const id = window.setInterval(() => void poll(), POLL_MS);
+    const id = window.setInterval(() => void poll(), pollMs);
+    const off = subscribeTopics([TOPIC_FEED], () => void poll());
     return () => {
       alive = false;
       controller.abort();
       window.clearInterval(id);
+      off();
     };
-  }, [enabled, navigate]);
+  }, [enabled, navigate, pollMs]);
 }
 
 const TITLE_COUNT = /^\((?:\d+|9\+)\) /;

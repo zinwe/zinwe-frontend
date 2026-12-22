@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage, getMemberThread, sendMessage, type Message } from "../../lib/api";
 import { SmartBubble } from "./SmartBubble";
 import { useThreadWindow } from "./useThreadWindow";
 import { CHAT_POLL_MS } from "../features/chatEvents";
+import { useLiveRefresh, useTypingSender } from "../live/hub";
+import { adminTopic, taskRoom, taskTopic } from "../live/topics";
+import { TypingLine } from "./LiveBits";
 import { dueLabel, dueStyle, sepLabel, statusStyle, type TaskPerson } from "../tasks/model";
 import { isoDay, TASK_STATUS, type TaskView } from "../tasks/types";
 import { clockTime } from "../ui/time";
@@ -67,13 +70,11 @@ export function TaskThread({
     };
   }, [person.memberId, reloadKey, tick]);
 
-  // Keep the thread fresh while it is open.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") setTick((n) => n + 1);
-    }, CHAT_POLL_MS);
-    return () => window.clearInterval(id);
-  }, []);
+  // Keep the thread fresh while it is open: live events for this person's chat or this task, else today's 15 s poll.
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+  useLiveRefresh(refresh, CHAT_POLL_MS, [adminTopic(person.memberId), ...(t.own ? [] : [taskTopic(t.id)])]);
+  // Typing in a task's own thread goes to the task room; an own to-do has none.
+  useTypingSender(t.own ? null : taskRoom(t.id), text);
 
   useEffect(() => {
     window.setTimeout(() => textRef.current?.focus(), 60);
@@ -200,6 +201,7 @@ export function TaskThread({
         )}
       </div>
 
+      {t.own ? null : <TypingLine room={taskRoom(t.id)} />}
       <div className="cv-tpanel__compose">
         <div className="cbox">
           <label htmlFor="thread-msg" className="z-sr">

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { listTodos, type MemberTodo } from "../../lib/api";
+import { TOPIC_TASKS } from "../live/topics";
 import { useResource, type Resource } from "../useResource";
 import type { TaskView } from "./types";
 
@@ -11,7 +12,7 @@ const POLL_MS = 60_000;
  */
 export function useMemberTodos({ enabled = true }: { enabled?: boolean } = {}): Resource<MemberTodo[]> {
   const load = useCallback((signal: AbortSignal) => (enabled ? listTodos({}, signal) : Promise.resolve([])), [enabled]);
-  return useResource(load, { pollMs: enabled ? POLL_MS : undefined });
+  return useResource(load, { pollMs: enabled ? POLL_MS : undefined, live: enabled ? [TOPIC_TASKS] : undefined });
 }
 
 /** Open ones first, soonest due first (no date last); then done ones, last finished first. */

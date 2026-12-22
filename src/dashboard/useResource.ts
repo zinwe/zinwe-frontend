@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAbortError } from "../lib/api";
+import { useLiveRefresh } from "./live/hub";
 
 export interface Resource<T> {
   /** Last good data. Kept while a refresh runs or fails. */
@@ -29,6 +30,11 @@ interface Options {
    * Other changes to `load` (e.g. a bigger page size) keep the old data on screen.
    */
   resetKey?: string | number;
+  /**
+   * CHAT-02: reload when a live event touches one of these topics (live/topics.ts). While the live channel is healthy
+   * `pollMs` stretches to a 5 min safety poll; when it is down or off, `pollMs` is today's rate again.
+   */
+  live?: readonly string[];
 }
 
 /**
@@ -37,7 +43,7 @@ interface Options {
  */
 export function useResource<T>(
   load: (signal: AbortSignal) => Promise<T>,
-  { pollMs, resetKey }: Options = {},
+  { pollMs, resetKey, live }: Options = {},
 ): Resource<T> {
   const [state, setState] = useState<State<T>>({ data: undefined, error: undefined, pending: true });
   const [tick, setTick] = useState(0);
@@ -63,15 +69,8 @@ export function useResource<T>(
     return () => controller.abort();
   }, [load, tick, resetKey]);
 
-  useEffect(() => {
-    if (!pollMs) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") setTick((t) => t + 1);
-    }, pollMs);
-    return () => window.clearInterval(id);
-  }, [pollMs]);
-
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  useLiveRefresh(reload, pollMs ?? 0, live ?? null);
   const setData = useCallback((data: T) => setState({ data, error: undefined, pending: false }), []);
 
   return { ...state, reload, setData };
