@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../auth/authContext";
 import {
   ApiError,
+  attachTaskFile,
+  detachTaskFile,
+  getTaskById,
   teamTasksApi,
+  undoTaskAction,
   type Member,
   type TaskChatLineJson,
   type TaskGroupJson,
@@ -83,6 +87,14 @@ export interface TeamTaskActions {
   chat(id: number, signal?: AbortSignal): Promise<TaskChatLineJson[]>;
   say(id: number, body: string): Promise<TaskChatLineJson>;
   read(id: number): Promise<void>;
+  /** TASK-07: attach a file this browser registered; the task as it is now (already in the list). */
+  attach(id: number, fileId: string): Promise<TTask>;
+  /** TASK-07: take a file off the task (it stops being shared). */
+  detach(id: number, fileId: string): Promise<TTask>;
+  /** TASK-05: take back the owner's last undoable action on this task (Approved · Undo). */
+  undo(id: number, activityId?: number | null): Promise<TTask>;
+  /** L73(3): GET /api/tasks/<id>/ for a task the list doesn't hold; it joins the list. Resolves null when it isn't there. */
+  fetchOne(id: number, signal?: AbortSignal): Promise<TTask | null>;
 }
 
 export interface TeamTasks {
@@ -111,10 +123,13 @@ export interface TeamTasks {
 export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, members }: { enabled?: boolean; pollMs?: number; members?: Member[] } = {}): TeamTasks {
   const shell = useShell();
   const { user } = useAuth();
+  /** Tasks opened by id that the list doesn't hold (L73(3)); every load keeps them. */
+  const extraRef = useRef(new Map<number, TeamTaskJson>());
   const load = useCallback(
     async (signal: AbortSignal): Promise<Raw> => {
       if (!enabled) return { at: Date.now(), tasks: [], groups: [], sample: false };
-      const tasks = await listFromSource(signal);
+      const listed = await listFromSource(signal);
+      const tasks = extraRef.current.size ? [...listed, ...[...extraRef.current.values()].filter((x) => !listed.some((t) => t.id === x.id))] : listed;
       const groups = await sourceNow()
         .groups(signal)
         .catch(() => []);
@@ -180,6 +195,24 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
         const line = await sourceNow().say(id, body);
         teamTasksChanged();
         return line;
+      },
+      attach: async (id, fileId) => put(await attachTaskFile(id, fileId)),
+      detach: async (id, fileId) => put(await detachTaskFile(id, fileId)),
+      undo: async (id, activityId) => put(await undoTaskAction(id, activityId)),
+      fetchOne: async (id, signal) => {
+        if (sampleNow()) return null;
+        try {
+          const one = await getTaskById(id, signal);
+          // Kept apart from the list: a later load adds it back, and no "changed" event fires (that would reload,
+          // drop it, and fetch it again).
+          extraRef.current.set(one.id, one);
+          const cur = rawRef.current;
+          if (cur) setData({ ...cur, tasks: cur.tasks.some((t) => t.id === one.id) ? cur.tasks.map((t) => (t.id === one.id ? one : t)) : [...cur.tasks, one] });
+          return toTask(one, dirRef.current, Date.now());
+        } catch (err) {
+          if (err instanceof ApiError && (err.kind === "not_found" || err.kind === "forbidden")) return null;
+          throw err;
+        }
       },
       read: async (id) => {
         await sourceNow().read(id);

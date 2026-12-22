@@ -26,7 +26,11 @@ export interface TaskCreateBodyV2 {
   source?: TaskSource;
   created_via: string;
   client_id?: string;
+  attachment_ids?: string[];
 }
+
+/** A task holds up to 20 files (tasks §6.6). */
+export const MAX_TASK_FILES = 20;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -68,6 +72,7 @@ export function buildTaskCreateBody(input: TeamTaskCreate): TaskCreateBodyV2 {
   if (input.member_ids.length > 1 || input.group_id != null) body.mode = input.mode;
   if (input.source) body.source = { kind: input.source.kind, ...(input.source.id != null ? { id: input.source.id } : {}), ...(input.source.url ? { url: input.source.url } : {}) };
   if (input.client_id) body.client_id = input.client_id;
+  if (input.attachment_ids?.length) body.attachment_ids = input.attachment_ids.slice(0, MAX_TASK_FILES);
   return body;
 }
 

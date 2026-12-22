@@ -92,7 +92,7 @@ export function PaperclipIcon({ size = 18 }: { size?: number }): ReactElement {
   return <Svg d={CLIP} size={size} stroke={2} />;
 }
 
-function TypeIcon({ type, size = 36 }: { type: FileType; size?: number }): ReactElement {
+export function TypeIcon({ type, size = 36 }: { type: FileType; size?: number }): ReactElement {
   return (
     <span className="cf-ico" data-type={type} style={{ width: size, height: size }} aria-hidden="true">
       <Svg d={GLYPH[type]} size={Math.round(size * 0.55)} stroke={1.8} />
@@ -156,12 +156,15 @@ export function AttachButton({
   size = 18,
   disabled = false,
   variant = "icon",
+  label,
 }: {
   attach: Attach;
   className: string;
   size?: number;
   disabled?: boolean;
   variant?: "icon" | "tile";
+  /** Words next to the paperclip (a task's "Add files"); the icon alone when left out. */
+  label?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const doc = useRef<HTMLInputElement>(null);
@@ -215,8 +218,8 @@ export function AttachButton({
         ref={trigger}
         type="button"
         className={className}
-        aria-label={variant === "tile" ? "Add more files" : FILE_COPY.attach}
-        title={variant === "tile" ? "Add more" : FILE_COPY.attach}
+        aria-label={variant === "tile" ? "Add more files" : (label ?? FILE_COPY.attach)}
+        title={variant === "tile" ? "Add more" : (label ?? FILE_COPY.attach)}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled || attach.busy}
@@ -231,7 +234,10 @@ export function AttachButton({
             <span className="cf-tile__name">Add more</span>
           </>
         ) : (
-          <PaperclipIcon size={size} />
+          <>
+            <PaperclipIcon size={size} />
+            {label ? <span>{label}</span> : null}
+          </>
         )}
       </button>
       {open ? (
@@ -394,7 +400,8 @@ interface Download {
  * Download off, and a re-check every 30 s that then carries on by itself. Save as… streams into a picked file with
  * our ring and %. A program file asks once more. A file this browser keeps is saved straight from here.
  */
-function useDownload(file: ChatFile, first: string, risky: boolean, onGone: () => void): Download {
+// oxlint-disable-next-line react/only-export-components -- the one download hook; a task file row (tasks2/TaskFiles) uses it too
+export function useDownload(file: ChatFile, first: string, risky: boolean, onGone: () => void): Download {
   const [state, setState] = useState<DlState>({ s: "idle" });
   const pending = useRef<Pending>(null);
   const ctrl = useRef<AbortController | null>(null);

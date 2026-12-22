@@ -10,7 +10,8 @@ import { EmptyBlock, ErrorBlock, Sk, SkRows } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
 import { dueOf, happen, isClosed, journey, LANES, laneOf, namesOf, parseTaskHash, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
 import { Avs, IcRepeat, IcSearch, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2/parts";
-import { ChatCount, PrimaryButton, TaskCard } from "../tasks2/TaskCard";
+import { ChatCount, FileCount, PrimaryButton, TaskCard } from "../tasks2/TaskCard";
+import { DayBoard } from "../tasks2/DayBoard";
 import { QuickAdd } from "../tasks2/QuickAdd";
 import { TaskPanel } from "../tasks2/TaskPanel";
 import { useTeamTasks, type TeamTasks } from "../tasks2/useTeamTasks";
@@ -72,7 +73,7 @@ function TasksContent(): ReactElement {
   const { hash, pathname } = useLocation();
   const navigate = useNavigate();
 
-  const [view, setView] = useState<"list" | "board">("list");
+  const [view, setView] = useState<"list" | "board" | "day">("list");
   const [quick, setQuick] = useState<Quick | null>(null);
   const [who, setWho] = useState("all");
   const [q, setQ] = useState("");
@@ -153,6 +154,13 @@ function TasksContent(): ReactElement {
     if (phStatus === "notseen") return t.status === "sent" || t.status === "seen";
     return true;
   };
+  // The Day board has its own lanes: only person, search and role narrow it.
+  const dayMatch = (t: TTask) => {
+    if (!phone && who !== "all" && !t.people.includes(who)) return false;
+    if (ql && !t.title.toLowerCase().includes(ql) && !namesOf(dir, t.people).toLowerCase().includes(ql)) return false;
+    if (phone && role !== "all" && !t.people.some((k) => dir.byKey[k]?.role === role)) return false;
+    return true;
+  };
   const shown = all.filter(phone ? phMatch : match);
   const lanes = LANES.map((L) => {
     const rows = shown
@@ -188,7 +196,7 @@ function TasksContent(): ReactElement {
           openTask(id);
         }}
       />
-    ) : openId != null && team.byId(openId) ? (
+    ) : openId != null ? (
       <TaskPanel team={team} taskId={openId} tab={tab} card={card} onClose={closePanel} onOpen={(id) => openTask(id)} say={say} />
     ) : null;
 
@@ -239,6 +247,14 @@ function TasksContent(): ReactElement {
             </select>
           </div>
         </div>
+        <div className="t7-seg" role="group" aria-label="View">
+          <button type="button" aria-pressed={view !== "day"} onClick={() => setView("list")}>
+            List
+          </button>
+          <button type="button" aria-pressed={view === "day"} onClick={() => setView("day")}>
+            Day
+          </button>
+        </div>
         {loading ? (
           <SkRows label="Loading tasks" rows={5} />
         ) : team.error && !ready ? (
@@ -247,6 +263,8 @@ function TasksContent(): ReactElement {
           <EmptyBlock icon="tasks" title="No tasks yet" action={<button type="button" className="z-btn sm pri" onClick={() => newTask()}>New task</button>}>
             Send someone a task with a due day. It lands in their Zinwe app, and you see every update here.
           </EmptyBlock>
+        ) : view === "day" ? (
+          <DayBoard team={team} onOpen={openTask} say={say} phone match={dayMatch} />
         ) : phLanes.length === 0 ? (
           <p className="tq-ph-none">
             No tasks match.{" "}
@@ -358,6 +376,10 @@ function TasksContent(): ReactElement {
                 <ZIcon d="M3 4h5v16H3zM10 4h5v11h-5zM17 4h4v7h-4z" size={15} stroke={2} />
                 Board
               </button>
+              <button type="button" aria-pressed={view === "day"} onClick={() => setView("day")}>
+                <ZIcon d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4" size={15} stroke={2} />
+                Day
+              </button>
             </div>
           </section>
 
@@ -367,6 +389,8 @@ function TasksContent(): ReactElement {
                 Send someone a task with a due day. It lands in their Zinwe app, and you see every update here.
               </EmptyBlock>
             </div>
+          ) : view === "day" ? (
+            <DayBoard team={team} onOpen={openTask} say={say} phone={false} match={dayMatch} />
           ) : shown.length === 0 ? (
             <div className="tv-nomatch">
               <b>No tasks match these filters.</b>
@@ -479,6 +503,7 @@ function Row({ t, team, sel, flash, onOpen, say }: { t: TTask; team: TeamTasks; 
         </span>
       </span>
       <span className="tv-act">
+        <FileCount t={t} />
         <ChatCount t={t} onOpen={onOpen} size={15} />
         <PrimaryButton t={t} team={team} onOpen={onOpen} say={say} />
       </span>
