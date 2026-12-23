@@ -968,7 +968,7 @@ function ChatPageContent(): ReactElement {
             setPanel({ taskId: null, tab: "overview", create: prefill });
           }}
           onCancel={() => setQuick(false)}
-          say={say}
+          say={sayTask}
         />
       </div>
     ) : null;

@@ -12,7 +12,7 @@ import { groupRoom, groupTopic } from "../live/topics";
 import type { ReplyTarget } from "../chat/reply";
 import { useShell } from "../shell/shellContext";
 import { peopleOf } from "../tasks/model";
-import { TaskCard, useTeamTasks } from "../tasks2";
+import { TaskCard, useTeamTasks, useToast } from "../tasks2";
 import "../../styles/dash13/tasks.css";
 import "../../styles/dash13/chat.css";
 import "../tasks2/tasks2.css";
@@ -31,6 +31,9 @@ export function GroupWindowBody({ group, active, onGone }: { group: ChatGroup; a
   const ownerFirst = firstOf(account?.user.full_name ?? "") || "you";
   const people = useMemo(() => peopleOf(members).filter((p): p is typeof p & { memberId: number } => p.memberId !== null), [members]);
   const team = useTeamTasks({ enabled: active });
+  // The task cards' toast: the same "Approved · Undo" for 3 s as every other screen (D1, L2), drawn inside this
+  // window (inline) so its Undo belongs to it. Other notes (a refused delete) stay on the plain note line.
+  const { say: sayTask, node: taskToast } = useToast({ inline: true });
 
   const [reply, setReply] = useState<ReplyTarget | null>(null);
   const [edit, setEdit] = useState<{ id: number; text: string } | null>(null);
@@ -58,7 +61,7 @@ export function GroupWindowBody({ group, active, onGone }: { group: ChatGroup; a
   const cardOf = (taskId: number): ReactNode | null => {
     const t = team.byId(taskId);
     return t ? (
-      <TaskCard task={t} team={team} thread onOpen={(id) => navigate(`${groupChatHref(group.id)}#task=${id}`)} say={setNote} />
+      <TaskCard task={t} team={team} thread onOpen={(id) => navigate(`${groupChatHref(group.id)}#task=${id}`)} say={sayTask} />
     ) : null;
   };
 
@@ -101,6 +104,7 @@ export function GroupWindowBody({ group, active, onGone }: { group: ChatGroup; a
       </div>
       <TypingLine room={groupRoom(group.id)} />
       <div className="zf-wcomp">
+        {taskToast}
         {note ? (
           <p className="zf-note" role="status" onClick={() => setNote(null)}>
             {note}

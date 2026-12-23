@@ -438,11 +438,7 @@
 :is(.zd,body) .tv-plane{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:14px;font-weight:700}
 :is(.zd,body) .tv-plane .n{font-size:12px;font-weight:600;color:#6B6B6B;background:#F5F5F5;border-radius:8px;padding:1px 7px}
 :is(.zd,body) .tv-plane .h{font-size:12px;font-weight:400;color:#6B6B6B;margin-left:auto}
-:is(.zd,body) .tv-fab{position:fixed;right:16px;bottom:84px;z-index:60;width:56px;height:56px;border:0;border-radius:28px;background:#F26A0A;color:#141210;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px -8px rgba(242,106,10,.7),0 2px 6px rgba(20,18,16,.18);cursor:pointer}
-:is(.zd,body) .tv-fab:hover{filter:brightness(.96)}
 :is(.zd,body) .tv-phead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
-:is(.zd,body) .tv-padd2{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border:0;border-radius:999px;background:#F26A0A;color:#141210;font:inherit;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 6px 16px -8px rgba(242,106,10,.7)}
-:is(.zd,body) .tv-padd2:hover{filter:brightness(.96)}
 
 /* ---- Phone (≤ 760 px): the panel is a full-height bottom sheet; phone chips (prototype phone.css .zph-frame rules) ---- */
 @media (max-width: 760px) {
@@ -497,7 +493,6 @@
 :is(.zd,body) .tv-qa__menu{left:58px;top:54px;width:340px;max-width:calc(100% - 70px)}
 :is(.zd,body) .tv-zk--date{position:relative;padding:0 8px !important;cursor:pointer}
 :is(.zd,body) .tv-zk--date input{border:0;background:transparent;font:inherit;font-size:13px;color:inherit;min-height:30px;cursor:pointer}
-:is(.zd,body) .tv-phead .tv-padd2 svg{flex:none}
 :is(.zd,body) .tv-phone .tq-ph-search svg{color:#6B6B6B;flex:none}
 :is(.zd,body) .tv-phone .tv-plane .tv-dot{width:8px;height:8px}
 :is(.zd,body) .tv-phone .tq-ph-none{padding:8px 0 4px}
@@ -599,8 +594,12 @@
 :is(.zd,body) .zp-tasks2.tv:not(.tv-phone) > .tv-head-stick{position:sticky;top:0;z-index:30;background:#fff;padding:10px 0 12px;margin-top:-10px;border-bottom:1px solid transparent}
 :is(.zd,body) .tv-fab{display:none}
 @media (max-width: 760px) {
-  :is(.zd,body) .tv-fab{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border:0;border-radius:999px;background:#F26A0A;color:#141210;font:inherit;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px rgba(242,106,10,.8)}
+  :is(.zd,body) .tv-fab{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:8px;width:auto;height:auto;min-height:48px;white-space:nowrap;padding:0 18px;border:0;border-radius:999px;background:#F26A0A;color:#141210;font:inherit;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px rgba(242,106,10,.8)}
+  :is(.zd,body) .tv-fab:hover{filter:brightness(.96)}
   /* The list gets room under its last card (button height + 16 px). */
   :is(.zd,body) .zp-tasks2.tv-phone{padding-bottom:calc(48px + 16px)}
   :is(.zd,body) .tv-toast{z-index:700}
 }
+
+/* INT-17W fixer: a docked group window's task-card toast (useToast inline) sits in the window, above the composer. */
+:is(.zd,body) .tv-toast.tv-toast--in{position:static;left:auto;bottom:auto;transform:none;z-index:auto;max-width:none;margin:0 0 6px;padding:8px 12px;border-radius:10px;font-size:13px;box-shadow:none}

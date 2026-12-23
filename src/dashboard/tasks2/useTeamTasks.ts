@@ -88,7 +88,8 @@ export interface TeamTaskActions {
    * v1.6 (TASK-03) / v1.7 (TASK-05): undo your last approve / reopen / cancel inside its 5 minutes, on every screen
    * (list, panel, chat card, Needs you, Day board). Resolves null when it worked, else the words to show ("Too late to
    * undo. Use Reopen."); a refused undo also refreshes the task from the answer. A task the one task API gave (it has
-   * `kind`) is undone there (POST /api/tasks/<id>/action/), any other on the v1.4 route.
+   * `kind`) is undone there (POST /api/tasks/<id>/action/; without `undo_of` when no activity is in hand, so the
+   * server takes back the latest action), any other on the v1.4 route.
    */
   undo(t: TTask): Promise<string | null>;
   /** Post the task's card in its group chat (or each person's chat with you). */

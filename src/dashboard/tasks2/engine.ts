@@ -325,12 +325,15 @@ export function undoOf(raw: TeamTaskJson, wall: number = Date.now()): TUndo | nu
  * What an Undo sends (one rule for every screen, v1.6 TASK-03 + v1.7 TASK-05): the activity to take back, from the
  * raw answer first (a caller may hand a fresher `raw` than `myUndo` was made from), and the route. A task the one task
  * API gave (it carries `kind`) goes to POST /api/tasks/<id>/action/, any other (v1.4/v1.6 list, sample data) to the
- * v1.4 route. null = nothing to undo.
+ * v1.4 route. A one-task-API task with no activity in hand still goes to the server WITHOUT `undo_of` (tasks §6.2:
+ * the server takes back your latest action, as v1.7 did), e.g. a Day board Done whose answer carried no `my_undo`;
+ * the server's 409 `nothing_to_undo` gives the words. The v1.4 route needs `undo_of`, so there null = nothing to undo.
  */
-export function undoTarget(t: Pick<TTask, "raw" | "myUndo">, sample = false): { activityId: number; route: "tasks" | "legacy" } | null {
-  const activityId = t.raw.my_undo?.activity_id ?? t.myUndo?.activityId;
-  if (activityId == null) return null;
-  return { activityId, route: t.raw.kind && !sample ? "tasks" : "legacy" };
+export type UndoTarget = { route: "tasks"; activityId: number | null } | { route: "legacy"; activityId: number };
+export function undoTarget(t: Pick<TTask, "raw" | "myUndo">, sample = false): UndoTarget | null {
+  const activityId = t.raw.my_undo?.activity_id ?? t.myUndo?.activityId ?? null;
+  if (t.raw.kind && !sample) return { activityId, route: "tasks" };
+  return activityId == null ? null : { activityId, route: "legacy" };
 }
 
 /** Milliseconds of undo left (0 = none: no undo, locked, or not offered by this backend). */
