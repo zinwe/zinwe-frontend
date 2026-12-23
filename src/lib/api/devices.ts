@@ -549,6 +549,8 @@ export interface MessagePayload {
   about_todo?: number;
   /** v1.5: attach an uploaded file (uploadChatFile); `body` may then be blank (it becomes the caption). */
   file_id?: string;
+  /** v1.8 (§3.8): a Drive file picked "From Drive" instead of `file_id` (the server makes a copy row). */
+  file_ref?: string;
 }
 
 export type MessageField = "title" | "body" | "severity";

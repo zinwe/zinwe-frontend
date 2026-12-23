@@ -413,7 +413,9 @@
   gap: 8px;
   background: var(--z-surface);
 }
-:where(.zd) .zp-chat .cv-replying {
+/* L83 (2): the composer rules below also style the docked group window's composer (.zf-wcomp). The dock is rendered
+   outside .zd, so .zd scopes only the Chat page side; the specificity stays (0,2,0) either way. */
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-replying {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -443,7 +445,7 @@
   color: var(--z-ink-2);
   font-size: 18px;
 }
-:where(.zd) .zp-chat .cbox {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cbox {
   display: flex;
   align-items: flex-end;
   gap: 6px;
@@ -452,11 +454,11 @@
   border-radius: 14px;
   background: var(--z-surface);
 }
-:where(.zd) .zp-chat .cbox:focus-within {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cbox:focus-within {
   border-color: var(--z-accent);
   box-shadow: 0 0 0 3px var(--z-accent-tint);
 }
-:where(.zd) .zp-chat .cv-text {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-text {
   flex: 1;
   min-width: 0;
   /* Two lines tall to start, grows to six (v1.3.5, #19): line 20.3 px + 20 px padding. */
@@ -471,11 +473,11 @@
   background: transparent;
   field-sizing: content;
 }
-:where(.zd) .zp-chat .cv-text:focus-visible {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-text:focus-visible {
   outline: none;
 }
-:where(.zd) .zp-chat .cicon,
-:where(.zd) .zp-chat .csend {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cicon,
+:is(:where(.zd) .zp-chat, .zf-wcomp) .csend {
   flex: none;
   width: 40px;
   height: 40px;
@@ -487,28 +489,28 @@
   cursor: pointer;
   padding: 0;
 }
-:where(.zd) .zp-chat .cicon {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cicon {
   background: transparent;
   color: var(--z-ink-2);
 }
-:where(.zd) .zp-chat .cicon:hover {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cicon:hover {
   background: var(--z-surface-2);
   color: var(--z-ink);
 }
-:where(.zd) .zp-chat .csend {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .csend {
   border-radius: 50%;
   background: var(--z-accent);
   color: var(--z-ink);
 }
-:where(.zd) .zp-chat .csend:hover {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .csend:hover {
   background: var(--z-accent);
 }
-:where(.zd) .zp-chat .csend:disabled {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .csend:disabled {
   background: var(--z-surface-2);
   color: var(--z-ink-4);
   cursor: not-allowed;
 }
-:where(.zd) .zp-chat .cv-slash {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-slash {
   position: absolute;
   left: 0;
   right: 0;
@@ -541,7 +543,7 @@
   align-items: center;
   justify-content: center;
 }
-:where(.zd) .zp-chat .slash-opt {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .slash-opt {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -555,7 +557,7 @@
   color: var(--z-ink);
   cursor: pointer;
 }
-:where(.zd) .zp-chat .cv-tools {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -624,7 +626,7 @@
     display: none;
   }
   :where(.zd) .zp-chat .cv-head .z-seg,
-  :where(.zd) .zp-chat .cv-tools .tc-dd__btn {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-tools .tc-dd__btn {
     min-height: 44px;
   }
   :where(.zd) .zp-chat .mrow {
@@ -702,7 +704,7 @@
 :where(.zd) .zp-chat .msg.out.new {
   transform-origin: right bottom;
 }
-:where(.zd) .zp-chat .cicon.ctask {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cicon.ctask {
   width: auto;
   padding: 0 10px;
   gap: 5px;
@@ -718,10 +720,10 @@
 }
 /* The task button comes first in the row, after the text in the markup (the text box keeps its place when the
    layout switches between phone and desktop). */
-:where(.zd) .zp-chat .cbox > .ctask {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cbox > .ctask {
   order: -1;
 }
-:where(.zd) .zp-chat .cicon.ctask:hover {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cicon.ctask:hover {
   border-color: var(--z-accent);
   color: var(--z-accent-ink);
   background: var(--z-accent-tint-2);
@@ -1226,7 +1228,7 @@
     gap: 6px;
     padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   }
-  :where(.zd) .zp-chat .cbox.cbox--m {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cbox.cbox--m {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
@@ -1236,7 +1238,7 @@
     background: var(--z-surface);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  :where(.zd) .zp-chat .cbox.cbox--m:focus-within {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cbox.cbox--m:focus-within {
     border-color: #141210;
     box-shadow: 0 0 0 3px rgba(20, 18, 16, 0.06);
   }
@@ -1253,13 +1255,13 @@
   :where(.zd) .zp-chat .cbox--m .cv-text::placeholder {
     color: #a3a3a3;
   }
-  :where(.zd) .zp-chat .cv-mrow {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mrow {
     display: flex;
     align-items: center;
     gap: 5px;
     min-width: 0;
   }
-  :where(.zd) .zp-chat .cv-mtool {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mtool {
     position: relative;
     flex: none;
     display: inline-flex;
@@ -1279,7 +1281,7 @@
     cursor: pointer;
   }
   /* 44 px tall to the finger; the outline stays 32 px. */
-  :where(.zd) .zp-chat .cv-mtool::before {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mtool::before {
     content: "";
     position: absolute;
     inset: -6px 0;
@@ -1306,20 +1308,20 @@
     flex: none;
     color: #a3a3a3;
   }
-  :where(.zd) .zp-chat .cv-mtool[aria-expanded="true"] {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mtool[aria-expanded="true"] {
     border-color: var(--z-ink);
     color: var(--z-ink);
   }
-  :where(.zd) .zp-chat .cv-mtool.set {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mtool.set {
     border-color: transparent;
     background: var(--z-surface-2);
     color: var(--z-ink);
     font-weight: 600;
   }
-  :where(.zd) .zp-chat .cv-mtool.set[aria-expanded="true"] {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mtool.set[aria-expanded="true"] {
     border-color: var(--z-ink);
   }
-  :where(.zd) .zp-chat .cv-mdot {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mdot {
     flex: none;
     width: 7px;
     height: 7px;
@@ -1334,11 +1336,11 @@
   :where(.zd) .zp-chat .cv-mdot--critical {
     background: #c0331c;
   }
-  :where(.zd) .zp-chat .cv-mgrow {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mgrow {
     flex: 1 1 0;
     min-width: 0;
   }
-  :where(.zd) .zp-chat .csend.cv-msend {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .csend.cv-msend {
     position: relative;
     width: 34px;
     height: 34px;
@@ -1347,15 +1349,15 @@
     color: #fff;
     transition: background 0.15s, transform 0.1s;
   }
-  :where(.zd) .zp-chat .csend.cv-msend::before {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .csend.cv-msend::before {
     content: "";
     position: absolute;
     inset: -5px 0 -5px -5px;
   }
-  :where(.zd) .zp-chat .csend.cv-msend:active:not(:disabled) {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .csend.cv-msend:active:not(:disabled) {
     transform: scale(0.94);
   }
-  :where(.zd) .zp-chat .csend.cv-msend:disabled {
+  :is(:where(.zd) .zp-chat, .zf-wcomp) .csend.cv-msend:disabled {
     background: #e5e5e5;
     color: var(--z-ink-3);
   }
@@ -1427,7 +1429,7 @@
     overflow-wrap: anywhere;
   }
   @media (max-width: 380px) {
-    :where(.zd) .zp-chat .cv-mrow {
+    :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-mrow {
       gap: 4px;
     }
     :where(.zd) .zp-chat .cv-mtool--chip {
@@ -2107,15 +2109,15 @@
 :where(.zd) .zp-chat .msg:focus-within .cv-mx {
   display: inline-flex;
 }
-:where(.zd) .zp-chat .slash-opt.off {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .slash-opt.off {
   background: transparent;
 }
-:where(.zd) .zp-chat .slash-opt.off:hover {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .slash-opt.off:hover {
   background: var(--z-surface-2);
 }
 
 /* The desktop composer (board DashChat): a taller box, the text on top, the actions in a row inside it. */
-:where(.zd) .zp-chat .cbox.cbox--d {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cbox.cbox--d {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
@@ -2124,21 +2126,21 @@
 :where(.zd) .zp-chat .cbox--d .cv-text {
   padding: 10px 6px;
 }
-:where(.zd) .zp-chat .cv-drow {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-drow {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--z-line-soft);
 }
-:where(.zd) .zp-chat .cv-drow .cv-tools {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-drow .cv-tools {
   flex-wrap: nowrap;
   min-width: 0;
 }
-:where(.zd) .zp-chat .cv-drow .cv-mgrow {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-drow .cv-mgrow {
   flex: 1 1 auto;
 }
-:where(.zd) .zp-chat .cv-drow .ctask {
+:is(:where(.zd) .zp-chat, .zf-wcomp) .cv-drow .ctask {
   order: 0;
 }
 

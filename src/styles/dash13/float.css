@@ -1099,6 +1099,17 @@ textarea.zf-msg::placeholder {
   background: var(--z-surface);
 }
 
+/* L83 (2): the docked group window's composer (ChatComposer inside .zf-wcomp) takes DashChat's composer rules
+   (chat.css `:is(:where(.zd) .zp-chat, .zf-wcomp)`, as the dock sits outside .zd); the window wrapper already pads, so the inner column only stacks. */
+.zf-wcomp > .cv-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .zf-wcomp .tc__box {
   border: 1px solid var(--z-line-2);
   border-radius: 14px;

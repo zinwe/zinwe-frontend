@@ -44,15 +44,29 @@ import {
 import { Avatar } from "../parts";
 import { useMemberChats } from "../useMemberData";
 import { useNow } from "../useNow";
+import { AttachButton, SendTray } from "../../dashboard/chat/ChatFiles";
+import { FileStateLine } from "../../dashboard/chat/DrivePicker";
+import { useAttach } from "../../dashboard/chat/useAttach";
+import { fileStateLine, type DriveTarget } from "../../lib/driveModel";
+import type { MemberLineFile } from "../../lib/api/member";
 
 const ticket = (id: string) => memberFileTicket(id);
 
-function FileLine({ file, first, mine }: { file: ChatFile; first: string; mine: boolean }): ReactElement {
+function FileLine({ file, first, mine, company, owner }: { file: ChatFile; first: string; mine: boolean; company: string; owner: string }): ReactElement {
   const [note, setNote] = useState("");
+  // v1.8 (U7, board mc-4): where the file opens (On Drive · opens anywhere, Drive isn't connected, Stopped by …).
+  const state = fileStateLine(file, { sender: file.sender?.first_name || first, mine, heldHere: false, company, ownerName: owner, member: true });
   if (isVoiceNote(file)) {
     return <VoicePlayer file={file} first={file.sender?.first_name || first} mine={mine} ownOffline={VOICE_COPY.memberOwnOffline} getTicket={ticket} isOnline={senderOnline} compact />;
   }
-  if (!file.available) return <span className="mb-file gone">{file.state === "stopped" ? "Not shared any more." : "This file is no longer available."}</span>;
+  if (!file.available) {
+    return (
+      <span className="mb-file gone">
+        {file.state === "stopped" ? "Not shared any more." : "This file is no longer available."}
+        {state?.tone === "stopped" && state.sub ? <small>{state.sub}</small> : null}
+      </span>
+    );
+  }
   const open = async () => {
     setNote("");
     try {
@@ -68,14 +82,14 @@ function FileLine({ file, first, mine }: { file: ChatFile; first: string; mine: 
   };
   return (
     <span className="mb-file">
-      <button type="button" className="mb-file__btn" onClick={() => void open()}>
+      <button type="button" className="mb-file__btn" onClick={() => void open()} disabled={!!state?.noDownload}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
           <path d="M14 3v5h5" />
         </svg>
         <span>{file.name}</span>
       </button>
-      <small>{note || `Opens while ${file.sender?.first_name || first}’s PC is on`}</small>
+      {note ? <small>{note}</small> : state ? <FileStateLine line={state} /> : <small>{`Opens while ${file.sender?.first_name || first}’s PC is on`}</small>}
     </span>
   );
 }
@@ -161,18 +175,46 @@ export default function MemberChatPage(): ReactElement {
 
   /** One line out to `chat`; resolves with the line to show, or null when that chat isn't known here any more. */
   const deliver = useCallback(
-    async (chat: string, body: string, ref: string): Promise<Line | null> => {
-      if (chat === "owner") return fromAdmin(await replyToOwner(body, ref), owner);
+    async (chat: string, body: string, ref: string, file?: MemberLineFile): Promise<Line | null> => {
+      if (chat === "owner") return fromAdmin(await replyToOwner(body, ref, file), owner);
       const id = Number(chat.slice(2));
       if (!chat.startsWith("c:") || !Number.isInteger(id)) return null;
-      return fromLine(await postLine(id, body, ref), me.member.id);
+      return fromLine(await postLine(id, body, ref, file), me.member.id);
     },
     [owner, me.member.id],
   );
 
+  // v1.8 (U8, DR7): with `files_send = "drive"` files go to the company's Google Drive (this browser can't keep one);
+  // a private 1:1 takes "From Drive" only. Otherwise the menu says to send files from the PC. L36 (no recording) stays.
+  const target: DriveTarget | null = sel === "owner" ? { kind: "admin", id: null } : conv ? { kind: conv.kind === "direct" ? "direct" : "group", id: conv.id } : null;
+  const attach = useAttach({ route: "member", target: me.files_send === "drive" ? target : null, company: me.company.name });
+
+  const sendFiles = async (body: string, chat: string) => {
+    setSending(true);
+    setError("");
+    const lines = await attach.send(
+      async (fileId, caption, _last, _name, isRef) => {
+        const line = await deliver(chat, caption, newClientRef(), isRef ? { file_ref: fileId } : { file_id: fileId });
+        if (line && latest.current.key === chat) setLines((l) => [...l, line]);
+        return line;
+      },
+      { caption: body, chat: title },
+    );
+    setSending(false);
+    if (lines) {
+      setText("");
+      draftRef.current = null;
+      void chats.reload();
+    }
+  };
+
   const send = async () => {
     const body = text.trim();
     const chat = key;
+    if (attach.has && chat && !sending) {
+      void sendFiles(body, chat);
+      return;
+    }
     if (!body || sending || !chat) return;
     setSending(true);
     setError("");
@@ -313,7 +355,7 @@ export default function MemberChatPage(): ReactElement {
                               <b>{l.task.title}</b>
                             </span>
                           ) : null}
-                          {l.file ? <FileLine file={l.file} first={l.mine ? "Your" : l.who} mine={l.mine} /> : null}
+                          {l.file ? <FileLine file={l.file} first={l.mine ? "Your" : l.who} mine={l.mine} company={me.company.name} owner={owner} /> : null}
                         </>
                       )}
                     </div>
@@ -346,6 +388,7 @@ export default function MemberChatPage(): ReactElement {
                   {VOICE_COPY.memberWeb}
                 </p>
               ) : null}
+              {canPost ? <SendTray attach={attach} onRetry={() => void send()} /> : null}
               {canPost ? (
                 <form
                   className="mb-compose"
@@ -354,6 +397,7 @@ export default function MemberChatPage(): ReactElement {
                     void send();
                   }}
                 >
+                  <AttachButton attach={attach} className="mb-icon-btn mb-clip" size={20} disabled={sending} />
                   <label htmlFor="mb-msg" className="z-sr">
                     Message {title}
                   </label>
@@ -375,7 +419,7 @@ export default function MemberChatPage(): ReactElement {
                       <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
                     </svg>
                   </button>
-                  <button type="submit" className="mb-send" aria-label={`Send to ${title}`} disabled={!text.trim() || sending}>
+                  <button type="submit" className="mb-send" aria-label={`Send to ${title}`} disabled={(!text.trim() && !attach.has) || sending || attach.busy || attach.blocksSend}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M5 12h13M13 6l6 6-6 6" />
                     </svg>

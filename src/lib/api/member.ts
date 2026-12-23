@@ -157,8 +157,11 @@ export async function conversationLines(id: number, signal?: AbortSignal): Promi
   return Array.isArray(raw) ? raw : (raw?.results ?? []);
 }
 
-export async function postLine(id: number, body: string, clientRef: string): Promise<LineJSON> {
-  return memberRequest(`/api/member/chat/${id}/messages/`, { method: "POST", body: { body, client_ref: clientRef } });
+/** v1.8 (U8, §3.8): a file on a member line: one just uploaded to Drive (`file_id`) or picked "From Drive" (`file_ref`). */
+export type MemberLineFile = { file_id: string } | { file_ref: string };
+
+export async function postLine(id: number, body: string, clientRef: string, file?: MemberLineFile): Promise<LineJSON> {
+  return memberRequest(`/api/member/chat/${id}/messages/`, { method: "POST", body: { body, client_ref: clientRef, ...(file ?? {}) } });
 }
 
 export async function readConversation(id: number): Promise<void> {
@@ -170,8 +173,8 @@ export async function adminChat(signal?: AbortSignal): Promise<AdminMessageJSON[
   return Array.isArray(raw) ? raw : (raw?.results ?? []);
 }
 
-export async function replyToOwner(body: string, clientRef: string): Promise<AdminMessageJSON> {
-  return memberRequest("/api/member/admin-chat/", { method: "POST", body: { body, client_ref: clientRef } });
+export async function replyToOwner(body: string, clientRef: string, file?: MemberLineFile): Promise<AdminMessageJSON> {
+  return memberRequest("/api/member/admin-chat/", { method: "POST", body: { body, client_ref: clientRef, ...(file ?? {}) } });
 }
 
 export async function readAdminChat(): Promise<void> {

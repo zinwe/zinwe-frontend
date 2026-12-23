@@ -10,6 +10,12 @@ import { TypingLine } from "./LiveBits";
 import { dueLabel, dueStyle, sepLabel, statusStyle, type TaskPerson } from "../tasks/model";
 import { isoDay, TASK_STATUS, type TaskView } from "../tasks/types";
 import { clockTime } from "../ui/time";
+import { normaliseFile, type ChatFile } from "../../lib/chatFileModel";
+import { parseDriveCommand } from "../../lib/driveModel";
+import { DrivePicker } from "./DrivePicker";
+import { FileBubbleBody } from "./ChatFiles";
+import { useFilesConfig } from "./driveStore";
+import { useFileSharing } from "./fileSharing";
 
 /** The lines of a thread: the ones said about this task (or own to-do), oldest first. */
 function threadLines(all: readonly Message[], t: TaskView): Message[] {
@@ -91,9 +97,38 @@ export function TaskThread({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lastId, loaded]);
 
+  // v1.8 (U5b): `/drive …` in a task's thread opens the Drive picker; a pick posts the file about this task
+  // (`file_ref` + `about_task`). Own to-dos have no Drive place, and Drive off / an old backend shows nothing new.
+  const filesOn = useFileSharing();
+  const cfg = useFilesConfig("owner", !t.own && filesOn);
+  const driveCmd = !t.own && filesOn && cfg?.drive?.connected ? parseDriveCommand(text) : null;
+  const driveTyped = driveCmd !== null && /^\/drive(\s|$)/i.test(text);
+  const pickerOpen = driveTyped;
+  const closePicker = () => setText("");
+  const postDrive = async (file: ChatFile) => {
+    setText("");
+    setPending(true);
+    setSendError(null);
+    try {
+      const sent = await sendMessage(person.memberId, {
+        title: `About: ${t.title}`.slice(0, 120),
+        body: "",
+        severity: "info",
+        channel: "chat",
+        file_ref: file.id,
+        about_task: t.id,
+      });
+      onSent(sent);
+    } catch (err) {
+      setSendError(errorMessage(err));
+    } finally {
+      setPending(false);
+    }
+  };
+
   const send = async () => {
     const body = text.trim();
-    if (!body || pending) return;
+    if (!body || pending || driveTyped) return;
     setPending(true);
     setSendError(null);
     try {
@@ -115,7 +150,8 @@ export function TaskThread({
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      if (pickerOpen) closePicker();
+      else onClose();
       return;
     }
     const composing = e.nativeEvent.isComposing || e.keyCode === 229;
@@ -192,7 +228,13 @@ export function TaskThread({
                     {mine ? "You" : first} · {clockTime(at)}
                   </span>
                   <div className={mine ? "cv-bubble out" : "cv-bubble in"}>
-                    {m.body ? <SmartBubble text={m.body} /> : <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.title || "—"}</span>}
+                    {normaliseFile(m.file) ? (
+                      <FileBubbleBody file={normaliseFile(m.file)} mine={mine} sender={first} />
+                    ) : m.body ? (
+                      <SmartBubble text={m.body} />
+                    ) : (
+                      <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.title || "—"}</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -203,6 +245,11 @@ export function TaskThread({
 
       {t.own ? null : <TypingLine room={taskRoom(t.id)} />}
       <div className="cv-tpanel__compose">
+        {pickerOpen ? (
+          <div className="cf-dhost">
+            <DrivePicker route="owner" initialQ={driveCmd ?? ""} focus={false} onPick={(f) => void postDrive(f)} onClose={closePicker} />
+          </div>
+        ) : null}
         <div className="cbox">
           <label htmlFor="thread-msg" className="z-sr">
             Ask {first} about this {t.own ? "to-do" : "task"}
@@ -219,7 +266,7 @@ export function TaskThread({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
           />
-          <button type="button" className="csend" aria-label="Send" disabled={pending || !text.trim()} onClick={() => void send()}>
+          <button type="button" className="csend" aria-label="Send" disabled={pending || !text.trim() || driveTyped} onClick={() => void send()}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
             </svg>

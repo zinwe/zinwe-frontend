@@ -27,6 +27,8 @@ export interface TaskCreateBodyV2 {
   created_via: string;
   client_id?: string;
   attachment_ids?: string[];
+  /** v1.8 (§3.8): Drive files picked "From Drive" (the server makes a copy row for each). */
+  attachment_refs?: string[];
 }
 
 /** A task holds up to 20 files (tasks §6.6). */
@@ -73,6 +75,9 @@ export function buildTaskCreateBody(input: TeamTaskCreate): TaskCreateBodyV2 {
   if (input.source) body.source = { kind: input.source.kind, ...(input.source.id != null ? { id: input.source.id } : {}), ...(input.source.url ? { url: input.source.url } : {}) };
   if (input.client_id) body.client_id = input.client_id;
   if (input.attachment_ids?.length) body.attachment_ids = input.attachment_ids.slice(0, MAX_TASK_FILES);
+  // Both lists share the 20 (L38): Drive picks fill what is left after the uploaded files.
+  const left = MAX_TASK_FILES - (body.attachment_ids?.length ?? 0);
+  if (input.attachment_refs?.length && left > 0) body.attachment_refs = input.attachment_refs.slice(0, left);
   return body;
 }
 

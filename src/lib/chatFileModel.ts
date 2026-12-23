@@ -108,7 +108,19 @@ export interface ChatFile {
    * file. "" = round 1 without a url in the JSON: build the owner route from the id.
    */
   legacy_url: string | null;
+  /**
+   * v1.8 (§3.7.4, additive: an older backend sends none of these): where the bytes live, the Drive copy's state,
+   * where the file opens, when its file state last changed (the G3 `state_at` rule) and who stopped it.
+   */
+  store: "pc" | "drive" | null;
+  drive_state: DriveState | null;
+  opens: "anywhere" | "holder_online" | "no" | null;
+  state_at: string | null;
+  stopped_by: "sender" | "owner" | null;
 }
+
+export type DriveState = "uploading" | "ready" | "failed" | "missing" | "off" | "requested";
+const DRIVE_STATES: readonly DriveState[] = ["uploading", "ready", "failed", "missing", "off", "requested"];
 
 const KINDS: readonly FileKind[] = ["image", "video", "audio", "document", "file"];
 const STATES: readonly FileState[] = ["ok", "stopped", "gone", "old"];
@@ -156,7 +168,18 @@ export function normaliseFile(raw: unknown): ChatFile | null {
     expires_at: typeof r.expires_at === "string" && r.expires_at ? r.expires_at : null,
     expired,
     legacy_url: legacyUrl,
+    store: r.store === "drive" || r.store === "pc" ? r.store : null,
+    drive_state: driveStateOf(r.drive),
+    opens: r.opens === "anywhere" || r.opens === "holder_online" || r.opens === "no" ? r.opens : null,
+    state_at: typeof r.state_at === "string" && r.state_at ? r.state_at : null,
+    stopped_by: r.stopped_by === "sender" || r.stopped_by === "owner" ? r.stopped_by : null,
   };
+}
+
+function driveStateOf(raw: unknown): DriveState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = (raw as Record<string, unknown>).state;
+  return DRIVE_STATES.includes(s as DriveState) ? (s as DriveState) : null;
 }
 
 /** A round-1 file (a server copy): downloaded as a blob from its own address. */
@@ -368,10 +391,10 @@ export interface PickNote {
  * Which of the picked files go into the tray. `already` = tiles in the tray now. Over 10 in all → the first ones
  * that fit, and "You can send up to 10 files at a time."; over the plan → refused per file; empty → refused.
  */
-export function checkPicks(files: ReadonlyArray<{ name: string; size: number }>, already: number, maxBytes: number): { take: number[]; notes: PickNote[] } {
+export function checkPicks(files: ReadonlyArray<{ name: string; size: number }>, already: number, maxBytes: number, maxFiles = MAX_FILES): { take: number[]; notes: PickNote[] } {
   const take: number[] = [];
   const notes: PickNote[] = [];
-  let room = Math.max(0, MAX_FILES - already);
+  let room = Math.max(0, maxFiles - already);
   let tooMany = false;
   files.forEach((f, i) => {
     if (f.size > maxBytes) notes.push({ name: f.name, text: tooBigText(maxBytes) });
@@ -382,7 +405,7 @@ export function checkPicks(files: ReadonlyArray<{ name: string; size: number }>,
       room -= 1;
     }
   });
-  if (tooMany) notes.push({ name: "", text: FILE_COPY.tooMany });
+  if (tooMany) notes.push({ name: "", text: maxFiles === MAX_FILES ? FILE_COPY.tooMany : `You can add up to ${maxFiles} files.` });
   return { take, notes };
 }
 
@@ -392,6 +415,8 @@ export type TileStatus =
   /** Copying into this browser's storage: 0…1. */
   | { s: "holding"; progress: number }
   | { s: "registering" }
+  /** v1.8 member web: sending the bytes to Google Drive before the line goes: 0…1. */
+  | { s: "uploading"; progress: number }
   | { s: "posting" }
   | { s: "sent" }
   | { s: "failed"; message: string; retry: boolean };
@@ -413,6 +438,10 @@ export function tileView(status: TileStatus, size: number): TileView {
     case "holding": {
       const p = Math.min(1, Math.max(0, status.progress));
       return { note: `${sz} · ${Math.round(p * 100)}%`, error: false, ring: p, busy: true };
+    }
+    case "uploading": {
+      const p = Math.min(1, Math.max(0, status.progress));
+      return { note: `Uploading to Drive ${Math.round(p * 100)}%`, error: false, ring: p, busy: true };
     }
     case "registering":
     case "posting":

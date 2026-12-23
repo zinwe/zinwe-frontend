@@ -309,6 +309,30 @@ const stamp = (raw: object): number => {
 };
 
 /**
+ * L83 (4): one undo countdown for the task list and the Day board. A deadline is kept per undo (`activity_id` and the
+ * server's `seconds_left` / `until` it came with), so the list's task, the Day board's copy of it (`{...raw, board}`)
+ * and a re-render all count down to the same moment. A fresher answer (a new `seconds_left`) starts its own entry.
+ */
+const deadlines = new Map<string, number>();
+function sharedDeadline(raw: TeamTaskJson, leftMs: number): number {
+  const u = raw.my_undo;
+  if (!u || u.activity_id == null) return stamp(raw) + leftMs;
+  const key = `${u.activity_id}:${typeof u.seconds_left === "number" ? `s${u.seconds_left}` : `u${u.until ?? ""}`}`;
+  const known = deadlines.get(key);
+  if (known !== undefined) return known;
+  const at = stamp(raw) + leftMs;
+  if (deadlines.size > 500) deadlines.clear();
+  deadlines.set(key, at);
+  return at;
+}
+
+/** Seconds of undo left on a raw task, on the shared clock (the Day board chip; the list uses `undoLeftMs`). */
+export function undoSecondsShared(raw: TeamTaskJson, now: number = monoNow()): number {
+  const u = undoOf(raw);
+  return u ? Math.max(0, Math.ceil((u.deadline - now) / 1000)) : 0;
+}
+
+/**
  * The task's open undo on the monotonic clock. A REST answer carries `seconds_left` (the server's clock); only when it
  * is missing (a live event's copy, v1.7) does `until` count, against the PC clock as the Day board does.
  */
@@ -318,7 +342,7 @@ export function undoOf(raw: TeamTaskJson, wall: number = Date.now()): TUndo | nu
   const left =
     typeof u.seconds_left === "number" && Number.isFinite(u.seconds_left) ? u.seconds_left * 1000 : u.until ? Date.parse(u.until) - wall : NaN;
   if (!Number.isFinite(left) || left <= 0) return null;
-  return { activityId: u.activity_id, action: u.action, deadline: stamp(raw) + left };
+  return { activityId: u.activity_id, action: u.action, deadline: sharedDeadline(raw, left) };
 }
 
 /**

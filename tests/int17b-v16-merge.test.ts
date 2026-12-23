@@ -83,7 +83,7 @@ test("wiring: TeamTaskActions has ONE undo(t) for every screen; the Day board us
 
 // ---- Toasts: D1/L2 server undo 3 s everywhere, L77 (2) for the rest ----
 
-test("toastPlan: a v1.6 server undo (undoAction) gets the 3 s 'word ·' form like the Day board; QuickAdd keeps 5 s", () => {
+test("toastPlan: a v1.6 server undo (undoAction) gets the 3 s 'word ·' form like the Day board; QuickAdd is 3 s too (L83 (1))", () => {
   assert.deepEqual(toastPlan("Approved", true, { undoAction: true }), { ms: DAY_UNDO_MS, text: "Approved ·" });
   assert.deepEqual(toastPlan("Reopened", true, { undoAction: true }), { ms: 3000, text: "Reopened ·" });
   assert.deepEqual(toastPlan("Cancelled", true, { day: true }), { ms: 3000, text: "Cancelled ·" });

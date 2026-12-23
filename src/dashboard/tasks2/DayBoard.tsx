@@ -14,12 +14,10 @@ import {
   layoutDay,
   MORE_LINE,
   moveFailure,
-  undoClock,
-  undoSecondsLeft,
   type DayLane,
   type PendingMove,
 } from "./dayBoardModel";
-import { dayWords, dueOf, happen, toTask, type TTask } from "./engine";
+import { dayWords, dueOf, happen, monoNow, toTask, undoLabel, undoOf, undoSecondsShared, type TTask } from "./engine";
 import { Avs, type OpenOpts, type Say } from "./parts";
 import { FileCount } from "./TaskCard";
 import { TEAM_TASKS_CHANGED, teamTasksChanged, type TeamTasks } from "./useTeamTasks";
@@ -87,9 +85,11 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
   const [plan, setPlan] = useState<Record<number, { lane: DayLane; rank: string }>>({});
   const busy = useRef(false);
 
-  // The countdown on a Done tile's Undo chip: the clock only runs while a chip is counting.
+  // The countdown on a Done tile's Undo chip: the clock only runs while a chip is counting. L83 (4): the chip reads the
+  // same shared undo deadline as the task list (engine `undoOf`, monotonic), so both always show the same time.
   const [tick, setTick] = useState(() => Date.now());
   const clock = Math.max(tick, now);
+  const [, setMonoTick] = useState(0);
 
   const server = res.data;
   const fallback = server === null;
@@ -107,18 +107,21 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     return out;
   }, [server, team.tasks, now, plan]);
 
-  /** When the last Undo chip runs out (PC time): the answer's arrival + its seconds_left. 0 = none counting. */
+  /** When the last Undo chip runs out, on the shared monotonic clock. 0 = none counting. */
   const undoUntil = useMemo(
-    () => (rawTasks ?? []).reduce((m, r) => (boardOf(r).lane === "done" && r.my_undo?.seen_at != null ? Math.max(m, r.my_undo.seen_at + (r.my_undo.seconds_left ?? 0) * 1000) : m), 0),
+    () => (rawTasks ?? []).reduce((m, r) => (boardOf(r).lane === "done" ? Math.max(m, undoOf(r)?.deadline ?? 0) : m), 0),
     [rawTasks],
   );
   useEffect(() => {
-    if (undoUntil <= wallClock()) return;
-    const refresh = () => setTick(wallClock());
+    if (undoUntil <= monoNow()) return;
+    const refresh = () => {
+      setTick(wallClock());
+      setMonoTick((n) => n + 1);
+    };
     const first = window.setTimeout(refresh, 0);
     const id = window.setInterval(() => {
       refresh();
-      if (wallClock() >= undoUntil) window.clearInterval(id);
+      if (monoNow() >= undoUntil) window.clearInterval(id);
     }, 1000);
     return () => {
       window.clearTimeout(first);
@@ -159,7 +162,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     setMenu(null);
     if (from === lane && lane === "done") return;
     busy.current = true;
-    const left = undoSecondsLeft(tile.raw, wallClock());
+    const left = undoSecondsShared(tile.raw);
     setPending({ id, lane, afterId });
     try {
       if (fallback) {
@@ -297,7 +300,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
     const t = x.task;
     const h = happen(t, dir, now);
     const w = lane === "done" ? { text: "", kind: "" as const } : whenOf(t, now);
-    const left = lane === "done" ? undoSecondsLeft(x.raw, clock) : 0;
+    const left = lane === "done" ? undoSecondsShared(x.raw) : 0;
     const others = DAY_LANES.filter((l) => l.key !== lane);
     const open = menu === t.id;
     return (
@@ -348,7 +351,7 @@ export function DayBoard({ team, onOpen, say, phone, match }: { team: TeamTasks;
         ) : null}
         {left > 0 ? (
           <button type="button" className="t7-undo" aria-label={`Undo the approval of ${t.title}`} onClick={() => void undo(t)}>
-            {`Undo ${undoClock(left)}`}
+            {undoLabel(left * 1000)}
           </button>
         ) : null}
         <button type="button" className="t7-mv" data-mv={t.id} aria-label={`Move ${t.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? closeMenu(t.id, true) : setMenu(t.id))}>

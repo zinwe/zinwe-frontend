@@ -21,6 +21,9 @@ import {
 } from "../model";
 import { TaskRow, Toast, type ToastMsg } from "../parts";
 import { useNow } from "../useNow";
+import { AttachButton, SendTray } from "../../dashboard/chat/ChatFiles";
+import { useAttach } from "../../dashboard/chat/useAttach";
+import { MENU_COPY } from "../../lib/driveModel";
 import { useMemberTasks } from "../useMemberData";
 
 function newClientId(): string {
@@ -34,7 +37,9 @@ const X = (
   </svg>
 );
 
-function AddSheet({ owner, onClose, onAdd }: { owner: string; onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<void> }): ReactElement {
+function AddSheet({ owner, filesSend, onClose, onAdd }: { owner: string; filesSend: string; onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<void> }): ReactElement {
+  // v1.8 (U8, DR7): a member's new task is personal and private, so its files come "From Drive" only (`attachment_refs`).
+  const attach = useAttach({ route: "member", target: filesSend === "drive" ? { kind: "new_task", personal: true } : null, forTask: true, maxFiles: 20 });
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<DueChoice>("Today");
   const [high, setHigh] = useState(false);
@@ -75,8 +80,9 @@ function AddSheet({ owner, onClose, onAdd }: { owner: string; onClose: () => voi
     }
     setPending(true);
     setError("");
+    const refs = attach.items.filter((it) => it.ref).map((it) => it.ref?.id as string);
     try {
-      await onAdd(made.body);
+      await onAdd(refs.length ? { ...made.body, attachment_refs: refs } : made.body);
     } catch (e) {
       setError(errorMessage(e));
       setPending(false);
@@ -180,12 +186,19 @@ function AddSheet({ owner, onClose, onAdd }: { owner: string; onClose: () => voi
             <span className="mb-lab">
               Files <small>(optional)</small>
             </span>
-            <div className="mb-files-note">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7" />
-              </svg>
-              <span>{SHEET_COPY.files}</span>
-            </div>
+            {attach.driveOn ? (
+              <div className="mb-files-drive">
+                <SendTray attach={attach} onRetry={() => undefined} />
+                {attach.items.length < 20 ? <AttachButton attach={attach} className="mb-btn mb-files-add" label={attach.items.length ? "Add more" : "Add files"} size={16} /> : null}
+              </div>
+            ) : (
+              <div className="mb-files-note">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7" />
+                </svg>
+                <span>{filesSend === "drive" ? SHEET_COPY.files : MENU_COPY.driveOff}</span>
+              </div>
+            )}
           </div>
           <div className="mb-sheet__sec">
             <label className="mb-lab" htmlFor="mb-note">
@@ -308,6 +321,7 @@ export default function MemberTasksPage(): ReactElement {
       {adding ? (
         <AddSheet
           owner={owner}
+          filesSend={me.files_send}
           onClose={closeSheet}
           onAdd={async (body) => {
             await tasks.add(body);

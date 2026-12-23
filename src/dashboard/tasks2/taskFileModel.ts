@@ -15,6 +15,13 @@ export const FILES_HINT = "Files stay where they were added and open while that 
 export const FILES_EMPTY_HINT = "Add a brief, a picture or a sheet. It is kept in this browser and opens while Zinwe is open here.";
 export const FILES_FULL = "A task can hold up to 20 files.";
 export const FILES_ADD_HINT = "Up to 20 files. They are kept in this browser and open while Zinwe is open here.";
+/** v1.8 (board t-driveadd): the hint once Google Drive is connected. */
+export const FILES_HINT_DRIVE = "Files on Google Drive open on any device and are kept. Other files open while that PC or browser is on, for 30 days. Up to 20 files, no videos.";
+
+/** A task file on Google Drive (the "Drive" badge, board t-drive). */
+export function onDrive(f: Pick<ChatFile, "drive_state">): boolean {
+  return f.drive_state === "ready";
+}
 
 export interface TaskFile extends ChatFile {
   /** `owner` = added from this browser, `member` = from that person's PC. */
@@ -67,6 +74,9 @@ export function fileLine(f: TaskFile, ctx: FileLineCtx): string {
   const from = mine ? "from you" : `from ${ctx.first || "the team"}`;
   if (f.state === "stopped" || f.state === "gone") return `${size} · ${from} · ${FILE_COPY.notShared}`;
   if (f.state === "old") return `${size} · ${from} · Kept for 30 days, so it is no longer available.`;
+  // v1.8: a Drive file opens anywhere; Drive off says so; an upload in progress still opens from where it was added.
+  if (f.drive_state === "ready" || f.opens === "anywhere") return `${size} · ${from} · Opens anywhere`;
+  if (f.drive_state === "off") return `${size} · ${from} · Drive isn’t connected`;
   if (mine) return `${size} · ${from} · Opens while Zinwe is open here`;
   const pc = ctx.first ? `${ctx.first}’s PC` : "the sender’s PC";
   return ctx.off ? `${size} · ${from} · ${capitalise(pc)} is off. Opens when it is on again` : `${size} · ${from} · Opens while ${pc} is on`;

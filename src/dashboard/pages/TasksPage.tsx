@@ -8,7 +8,7 @@ import { useEntitlements } from "../features/entitlements";
 import { PageHead } from "../shell/PageHead";
 import { EmptyBlock, ErrorBlock, Sk, SkRows } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
-import { dueOf, happen, isClosed, journey, LANES, laneCompare, laneOf, namesOf, parseTaskHash, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
+import { dueOf, happen, isClosed, journey, LANES, laneCompare, laneOf, namesOf, parseTaskHash, personIn, pillOf, progressLabel, type Lane, type TTask } from "../tasks2/engine";
 import { Avs, IcRepeat, IcSearch, type OpenOpts, type PanelCard, type PanelTab, type TaskPrefill } from "../tasks2/parts";
 import { ChatCount, FileCount, PrimaryButton, TaskCard } from "../tasks2/TaskCard";
 import { DayBoard } from "../tasks2/DayBoard";
@@ -16,6 +16,8 @@ import { QuickAdd } from "../tasks2/QuickAdd";
 import { TaskPanel } from "../tasks2/TaskPanel";
 import { useTeamTasks, type TeamTasks } from "../tasks2/useTeamTasks";
 import { useToast } from "../tasks2/toast";
+import { OwnTasks } from "../tasks2/OwnTasks";
+import { SCOPE_OPTIONS, type TaskScope } from "../tasks2/ownTasksModel";
 import "../tasks2/tasks2.css";
 
 type Quick = "needs" | "late" | "today" | "open";
@@ -72,6 +74,8 @@ function TasksContent(): ReactElement {
   const [view, setView] = useState<"list" | "board" | "day">("list");
   const [quick, setQuick] = useState<Quick | null>(null);
   const [who, setWho] = useState("all");
+  // L83 (5): "Tasks you sent" (default) or "Their own tasks" (read-only, owner_can_read only).
+  const [scope, setScope] = useState<TaskScope>("sent");
   const [q, setQ] = useState("");
   const [folded, setFolded] = useState<Partial<Record<Lane, boolean>>>({});
   const [role, setRole] = useState("all");
@@ -164,8 +168,10 @@ function TasksContent(): ReactElement {
       .sort((a, b) => (b.id === flash ? 1 : 0) - (a.id === flash ? 1 : 0) || laneCompare(L.key)(a, b));
     return { ...L, rows };
   });
-  const filtersOn = who !== "all" || !!ql || !!quick || role !== "all" || phStatus !== "all";
+  const filtersOn = who !== "all" || !!ql || !!quick || role !== "all" || phStatus !== "all" || scope !== "sent";
+  const ownMatch = (k: string, title: string) => (who === "all" || k === who) && (!ql || title.toLowerCase().includes(ql) || personIn(dir, k).name.toLowerCase().includes(ql));
   const clearFilters = () => {
+    setScope("sent");
     setWho("all");
     setQ("");
     setQuick(null);
@@ -358,6 +364,13 @@ function TasksContent(): ReactElement {
                 </option>
               ))}
             </select>
+            <select className="zt-sel" aria-label="Whose tasks" value={scope} onChange={(e) => setScope(e.target.value as TaskScope)}>
+              {SCOPE_OPTIONS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <label className="zt-search">
               <IcSearch />
               <input type="search" placeholder="Search by title" aria-label="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -390,6 +403,8 @@ function TasksContent(): ReactElement {
                 Send someone a task with a due day. It lands in their Zinwe app, and you see every update here.
               </EmptyBlock>
             </div>
+          ) : scope === "own" ? (
+            <OwnTasks dir={dir} now={now} match={ownMatch} />
           ) : view === "day" ? (
             <DayBoard team={team} onOpen={openTask} say={say} phone={false} match={dayMatch} />
           ) : shown.length === 0 ? (

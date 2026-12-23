@@ -1,0 +1,445 @@
+/* v1.8 Drive (U5a/U5b/U6/U7, boards c-1…c-6, pc-*, t-drive*, mc-*, mt-*): the shared picker, the ask sheet, the
+   attach menu's "From Drive" rows and the file state lines. Works on the owner dashboard and the member web, so
+   every colour has a fallback. */
+
+.dp-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+.dp-scrim--dim {
+  background: rgba(20, 18, 16, 0.32);
+}
+
+.dp {
+  position: absolute;
+  bottom: 8px;
+  left: 0;
+  z-index: 71;
+  width: min(430px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--z-surface, #fff);
+  border: 1px solid var(--z-line, #e5e5e5);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px -14px rgba(20, 18, 16, 0.3);
+  color: var(--z-ink, #171717);
+  font-family: inherit;
+  text-align: left;
+}
+.dp--inline {
+  position: static;
+  width: 100%;
+  box-shadow: none;
+  padding: 12px;
+  border-radius: 12px;
+}
+.dp--sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-height: 82vh;
+  border-radius: 18px 18px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+.dp-head b {
+  flex: 1;
+  font-weight: 600;
+}
+/* `.dp .x`: the dashboard's `.zd button { font: inherit; color: inherit }` (0,1,1) would win over one class. */
+.dp .dp-x,
+.dp .dp-retry {
+  border: 0;
+  background: transparent;
+  color: var(--z-ink-2, #404040);
+  cursor: pointer;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font: inherit;
+}
+.dp .dp-retry {
+  color: var(--z-accent-text, #a84505);
+  font-weight: 600;
+}
+.dp-x:hover {
+  background: var(--z-surface-2, #f5f5f5);
+}
+.dp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--z-line, #e5e5e5);
+  border-radius: 10px;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.dp-search:focus-within {
+  border-color: var(--z-accent, #f26b0f);
+}
+.dp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--z-ink, #171717);
+}
+.dp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dp .dp-chip {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--z-line, #e5e5e5);
+  border-radius: 999px;
+  background: var(--z-surface, #fff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--z-ink, #171717);
+  cursor: pointer;
+}
+.dp-chip[aria-pressed="true"] {
+  background: var(--z-ink, #171717);
+  border-color: var(--z-ink, #171717);
+  color: #fff;
+}
+.dp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.dp--sheet .dp-list {
+  max-height: 46vh;
+}
+.dp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 4px;
+  border-radius: 10px;
+}
+.dp-row:hover {
+  background: var(--z-surface-2, #f7f7f7);
+}
+.dp-ico {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--z-surface-2, #f3f3f3);
+  color: var(--z-ink-2, #404040);
+}
+.dp-ico--image {
+  background: #fdeadc;
+  color: #c2560c;
+}
+.dp-ico--video {
+  background: #e8eefc;
+  color: #2d58c8;
+}
+.dp-ico--pdf {
+  background: #fde8e8;
+  color: #c03030;
+}
+.dp-row__t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.dp-row__t b {
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-row__t small {
+  font-size: 13px;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.dp .dp-add {
+  flex: none;
+  min-height: 36px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--z-accent-text, #a84505);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dp-add:hover,
+.dp-add:focus-visible {
+  background: var(--z-accent-tint, #fdeee2);
+  outline: none;
+}
+.dp-wait,
+.dp-empty {
+  margin: 0;
+  padding: 18px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.dp-empty b {
+  color: var(--z-ink, #171717);
+  font-size: 15px;
+}
+.dp-empty__ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: #e6f4ec;
+  color: #1f7a4d;
+  margin-bottom: 4px;
+}
+.dp-foot {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--z-ink-3, #6b6b6b);
+}
+@media (max-width: 760px) {
+  .dp-row {
+    min-height: 56px;
+  }
+  .dp-add,
+  .dp-chip {
+    min-height: 44px;
+  }
+}
+
+/* The ask sheet (board c-4). */
+.dp-askb {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dp-opt {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--z-line, #e5e5e5);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.dp-opt.is-on {
+  border-color: var(--z-accent, #f26b0f);
+  background: var(--z-accent-tint, #fff6ef);
+}
+.dp-opt input {
+  margin-top: 3px;
+  accent-color: var(--z-accent, #f26b0f);
+}
+.dp-opt span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dp-opt b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dp-opt small {
+  font-size: 13px;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.dp-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.dp-askf {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* The attach menu (board c-1): "From this computer" header, a divider, "From Drive" with its hint. */
+.cf-amenu__head {
+  padding: 6px 10px 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.cf-amenu__hr {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--z-line, #e5e5e5);
+}
+.cf-amenu > button.cf-amenu__drive {
+  min-height: 52px;
+}
+.cf-amenu__two {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.cf-amenu__two small {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--z-ink-3, #6b6b6b);
+  white-space: normal;
+}
+.cf-amenu__dico {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: #e6f4ec;
+  color: #1f7a4d;
+  flex: none;
+}
+.cf-amenu__off {
+  margin: 4px 6px 2px;
+  padding: 8px 10px;
+  max-width: 280px;
+  border-radius: 8px;
+  background: var(--z-surface-2, #f5f5f5);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--z-ink-2, #404040);
+  white-space: normal;
+}
+.cf-amenu > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A tray tile picked from Drive. */
+.cf-tile__drive {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #e6f4ec;
+  color: #1f7a4d;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* The state line under a file card (board c-5 / c-6). */
+.fs-line {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--z-ink-2, #404040);
+}
+.fs-line__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.fs-line--drive .fs-line__row svg {
+  color: #1f7a4d;
+}
+.fs-line--warn {
+  color: #b4410f;
+}
+.fs-line--warn .fs-line__t {
+  font-weight: 600;
+}
+.fs-line__sub {
+  font-size: 12.5px;
+  color: var(--z-ink-3, #6b6b6b);
+}
+.fs-line--stopped .fs-line__t {
+  color: var(--z-ink-3, #6b6b6b);
+}
+.fs-bar {
+  display: block;
+  width: min(250px, 100%);
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(20, 18, 16, 0.1);
+  overflow: hidden;
+}
+.fs-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--z-accent, #f26b0f);
+  border-radius: inherit;
+  transition: width 0.3s;
+}
+
+/* Task file rows (board t-drive): the green "Drive" badge. */
+.tf-drive {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #e6f4ec;
+  color: #1f7a4d;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex: none;
+}
+
+/* The picker's anchor at the top of a composer: the popover opens upward from here. */
+.cf-dhost {
+  position: relative;
+  height: 0;
+  z-index: 71;
+}
+.cf-dhost--inline {
+  height: auto;
+  z-index: auto;
+  width: 100%;
+}
+
+/* Board c-2: over the chat composer the picker sits by the paperclip, leaving the typed "/drive …" in view. */
+.cf-dhost > .dp:not(.dp--sheet):not(.dp--inline) {
+  left: clamp(0px, calc(100% - 430px), 96px);
+}

@@ -99,7 +99,7 @@ export interface TeamTaskActions {
   say(id: number, body: string): Promise<TaskChatLineJson>;
   read(id: number): Promise<void>;
   /** TASK-07: attach a file this browser registered; the task as it is now (already in the list). */
-  attach(id: number, fileId: string): Promise<TTask>;
+  attach(id: number, fileId: string, ref?: boolean): Promise<TTask>;
   /** TASK-07: take a file off the task (it stops being shared). */
   detach(id: number, fileId: string): Promise<TTask>;
   /**
@@ -227,7 +227,7 @@ export function useTeamTasks({ enabled = true, pollMs = TEAM_TASKS_POLL_MS, memb
         teamTasksChanged();
         return line;
       },
-      attach: async (id, fileId) => put(await attachTaskFile(id, fileId)),
+      attach: async (id, fileId, ref) => put(await attachTaskFile(id, fileId, ref)),
       detach: async (id, fileId) => put(await detachTaskFile(id, fileId)),
       fetchOne: async (id, signal) => {
         if (sampleNow()) return null;

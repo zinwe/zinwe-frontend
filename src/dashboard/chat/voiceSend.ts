@@ -6,6 +6,9 @@
 import { patchChatFile, registerChatFile, type ChatFile } from "../../lib/api";
 import { voiceFileName, voiceMime, voiceSeconds } from "../../lib/voiceNote";
 import { addHeld, askPersist, browserId, dropHeldFile, holdFile, sha256Of } from "./fileHold";
+import type { DriveTarget } from "../../lib/driveModel";
+import { registerDriveFile } from "../../lib/api/driveFiles";
+import { loadConfig, startUpload } from "./driveStore";
 
 export interface Recording {
   blob: Blob;
@@ -14,8 +17,12 @@ export interface Recording {
   ms: number;
 }
 
-/** Keep + register the note; resolves with the file, ready for `post(file.id)`. */
-export async function registerVoiceNote(rec: Recording, chat: string): Promise<ChatFile> {
+/**
+ * Keep + register the note; resolves with the file, ready for `post(file.id)`. v1.8: with a `target` and a Drive
+ * block, it registers with `target` + `voice_note` (decide turns "ask" into Drive, no sheet) and uploads in the
+ * background when the server opens a session; without one, exactly v1.7.
+ */
+export async function registerVoiceNote(rec: Recording, chat: string, target?: DriveTarget | null): Promise<ChatFile> {
   askPersist();
   const mime = voiceMime(rec.type || rec.blob.type);
   const name = voiceFileName(mime);
@@ -23,15 +30,15 @@ export async function registerVoiceNote(rec: Recording, chat: string): Promise<C
   const ref = await holdFile(file);
   let made: ChatFile;
   try {
-    made = await registerChatFile({
-      name,
-      size: file.size,
-      mime,
-      local_ref: ref,
-      duration_s: voiceSeconds(rec.ms),
-      browser_id: browserId(),
-      voice_note: true,
-    });
+    const base = { name, size: file.size, mime, local_ref: ref, duration_s: voiceSeconds(rec.ms), browser_id: browserId(), voice_note: true };
+    const cfg = target ? await loadConfig("owner") : null;
+    if (target && cfg?.drive) {
+      const reg = await registerDriveFile("owner", { ...base, target });
+      made = reg.file;
+      if (reg.upload) void startUpload("owner", made.id, file, reg.upload);
+    } else {
+      made = await registerChatFile(base);
+    }
   } catch (e) {
     void dropHeldFile(ref);
     throw e;

@@ -20,7 +20,6 @@ import {
   isAbortError,
   isLegacy,
   listSharedFiles,
-  MAX_FILES,
   nativeDownload,
   percent,
   pickSaveTarget,
@@ -47,6 +46,9 @@ import { browserId, findHeld, heldBlob, heldOwner, opfsSupported, removeHeld, us
 import type { Attach, TrayItem } from "./useAttach";
 import { isVoiceNote } from "../../lib/voiceNote";
 import { VoicePlayer } from "./VoicePlayer";
+import { AskSheet, DriveIcon, DrivePicker, FileStateLine } from "./DrivePicker";
+import { fileStateLine, MENU_COPY } from "../../lib/driveModel";
+import { useDriveNames, useFileState, useUpload } from "./driveStore";
 import "../../styles/dash13/chatfiles.css";
 
 /**
@@ -81,6 +83,7 @@ const CHEV = "m6 9 6 6 6-6";
 const LEFT = "m15 18-6-6 6-6";
 const RIGHT = "m9 18 6-6-6-6";
 const PLUS = "M12 5v14M5 12h14";
+const MONITOR = "M3 4h18v12H3zM8 20h8M12 16v4";
 
 function Svg({ d, size = 18, stroke = 2 }: { d: string; size?: number; stroke?: number }): ReactElement {
   return (
@@ -171,6 +174,9 @@ export function AttachButton({
   const [open, setOpen] = useState(false);
   const doc = useRef<HTMLInputElement>(null);
   const media = useRef<HTMLInputElement>(null);
+  const any = useRef<HTMLInputElement>(null);
+  // v1.8: the member web and the task sheet use the two-row menu (From this computer · From Drive).
+  const twoRow = attach.route === "member" || (attach.forTask && attach.driveOn);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -246,19 +252,61 @@ export function AttachButton({
         <>
           <button type="button" tabIndex={-1} aria-label="Close menu" className="cf-scrim" onClick={() => close()} />
           <div ref={menu} className="cf-amenu" role="menu" aria-label={FILE_COPY.attach} onKeyDown={onKey}>
-            <button type="button" role="menuitem" onClick={() => pick(doc.current)}>
-              <TypeIcon type="doc" size={30} />
-              {FILE_COPY.document}
-            </button>
-            <button type="button" role="menuitem" onClick={() => pick(media.current)}>
-              <TypeIcon type="image" size={30} />
-              {FILE_COPY.media}
-            </button>
+            {twoRow ? (
+              // Member web and task sheets (boards mc-1, t-driveadd): two rows, each with its hint.
+              <>
+                <button type="button" role="menuitem" className="cf-amenu__drive" disabled={!attach.localOn} onClick={() => pick(any.current)}>
+                  <span className="cf-amenu__dico cf-amenu__dico--pc" aria-hidden="true">
+                    <Svg d={MONITOR} size={16} />
+                  </span>
+                  <span className="cf-amenu__two">
+                    {MENU_COPY.fromComputer}
+                    <small>{attach.localHint ?? MENU_COPY.taskComputerHint}</small>
+                  </span>
+                </button>
+                {attach.localOff ? <p className="cf-amenu__off">{attach.localOff}</p> : null}
+              </>
+            ) : (
+              <>
+                {attach.driveOn ? <span className="cf-amenu__head">{MENU_COPY.fromComputer}</span> : null}
+                <button type="button" role="menuitem" onClick={() => pick(doc.current)}>
+                  <TypeIcon type="doc" size={30} />
+                  {FILE_COPY.document}
+                </button>
+                <button type="button" role="menuitem" onClick={() => pick(media.current)}>
+                  <TypeIcon type="image" size={30} />
+                  {FILE_COPY.media}
+                </button>
+              </>
+            )}
+            {attach.driveOn ? (
+              <>
+                {twoRow ? null : <span className="cf-amenu__hr" aria-hidden="true" />}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="cf-amenu__drive"
+                  onClick={() => {
+                    close(false);
+                    attach.openPicker();
+                  }}
+                >
+                  <span className="cf-amenu__dico" aria-hidden="true">
+                    <DriveIcon size={16} />
+                  </span>
+                  <span className="cf-amenu__two">
+                    {MENU_COPY.fromDrive}
+                    <small>{attach.forTask ? MENU_COPY.taskDriveHint : MENU_COPY.fromDriveHint}</small>
+                  </span>
+                </button>
+              </>
+            ) : null}
           </div>
         </>
       ) : null}
       {input(doc, ACCEPT.document)}
       {input(media, ACCEPT.media)}
+      {input(any, attach.forTask ? `${ACCEPT.document},image/*` : `${ACCEPT.document},${ACCEPT.media}`)}
     </span>
   );
 }
@@ -272,6 +320,12 @@ function TrayTile({ it, attach }: { it: TrayItem; attach: Attach }): ReactElemen
         {it.preview?.url ? <img src={it.preview.url} alt="" /> : <TypeIcon type={type} size={34} />}
         {it.kind === "video" && it.preview?.url ? <PlayIcon /> : null}
         {dur ? <span className="cf-badge">{dur}</span> : null}
+        {it.ref ? (
+          <span className="cf-tile__drive">
+            <DriveIcon size={11} />
+            Drive
+          </span>
+        ) : null}
         {it.view.ring !== null ? (
           <span className="cf-tile__ring">
             <Ring value={it.view.ring} size={30} label={`Sending ${it.file.name}`} />
@@ -293,15 +347,35 @@ function TrayTile({ it, attach }: { it: TrayItem; attach: Attach }): ReactElemen
 
 /** The files waiting above the message box: tiles with previews, ✕ each, "Add more", and what a pick refused. */
 export function SendTray({ attach, onRetry }: { attach: Attach; onRetry: () => void }): ReactElement | null {
-  if (!attach.items.length && !attach.notes.length) return null;
+  const extras = (
+    <>
+      {attach.picker ? (
+        <div className={attach.forTask ? "cf-dhost cf-dhost--inline" : "cf-dhost"}>
+          <DrivePicker
+            inline={attach.forTask}
+            route={attach.route}
+            forTask={attach.forTask}
+            member={attach.route === "member"}
+            initialQ={attach.picker.q}
+            focus={!attach.picker.typed}
+            onPick={(f) => attach.addRefs([f])}
+            onClose={attach.closePicker}
+          />
+        </div>
+      ) : null}
+      {attach.ask ? <AskSheet count={attach.ask.count} keepDays={attach.ask.keepDays} onAnswer={attach.answerAsk} /> : null}
+    </>
+  );
+  if (!attach.items.length && !attach.notes.length) return attach.picker || attach.ask ? extras : null;
   return (
     <div className="cf-tray" role="group" aria-label="Files to send">
+      {extras}
       {attach.items.length ? (
         <div className="cf-tray__row">
           {attach.items.map((it) => (
             <TrayTile key={it.key} it={it} attach={attach} />
           ))}
-          {attach.items.length < MAX_FILES && !attach.busy ? <AttachButton attach={attach} className="cf-tile cf-tile--add" variant="tile" /> : null}
+          {attach.items.length < attach.maxFiles && !attach.busy ? <AttachButton attach={attach} className="cf-tile cf-tile--add" variant="tile" /> : null}
         </div>
       ) : null}
       {attach.canRetry && !attach.busy ? (
@@ -928,7 +1002,22 @@ function MediaTile({ file, onOpen, wide = false, more = 0, single = false }: { f
   );
 }
 
-function DocCard({ file, view, first, risky, onGone }: { file: ChatFile; view: { sizeLine: string; type: FileType; preview: "lightbox" | "tab" | null }; first: string; risky: boolean; onGone: () => void }): ReactElement {
+function DocCard({
+  file,
+  view,
+  first,
+  risky,
+  onGone,
+  noDownload = false,
+}: {
+  file: ChatFile;
+  view: { sizeLine: string; type: FileType; preview: "lightbox" | "tab" | null };
+  first: string;
+  risky: boolean;
+  onGone: () => void;
+  /** v1.8: Drive isn't connected: the file can't open, so no Download (board c-6). */
+  noDownload?: boolean;
+}): ReactElement {
   const dl = useDownload(file, first, risky, onGone);
   const [open, setOpen] = useState(false);
   const openIt = view.preview === "tab" ? dl.openTab : view.preview === "lightbox" ? () => setOpen(true) : null;
@@ -954,7 +1043,7 @@ function DocCard({ file, view, first, risky, onGone }: { file: ChatFile; view: {
         <small className="cf-card__meta">{view.sizeLine}</small>
         <DlNote view={dl.view} />
       </span>
-      <DownloadControl dl={dl} file={file} />
+      {noDownload ? null : <DownloadControl dl={dl} file={file} />}
       {open ? <Lightbox files={[file]} start={0} first={first} onGone={onGone} onClose={() => setOpen(false)} /> : null}
     </span>
   );
@@ -994,7 +1083,7 @@ function BatchGrid({ files, first }: { files: ChatFile[]; first: string }): Reac
 const voiceTicket = (id: string) => getFileTicket(id);
 
 export function FileBubbleBody({
-  file,
+  file: lineFile,
   mine,
   sender,
   renderCaption,
@@ -1014,10 +1103,23 @@ export function FileBubbleBody({
   const onGone = useCallback(() => setLost(true), []);
   const [open, setOpen] = useState(false);
   const held = useHeld();
+  // v1.8 (U7): the newest file state (a G3 event wins when its `state_at` is newer) and this browser's own upload.
+  const file = useFileState(lineFile);
+  const upload = useUpload(file?.id);
+  const names = useDriveNames();
   const heldHere = !!file && held.some((h) => h.id === file.id);
   const view = bubbleOf(file, { mine, sender, heldHere });
   if (view.kind === "text" || !file) return null;
   const first = file.sender?.first_name || sender;
+  const state = fileStateLine(file, {
+    sender: first,
+    mine: file.mine ?? mine,
+    heldHere,
+    company: names.company,
+    ownerName: names.owner ? `${names.owner} (you)` : "",
+    uploading: upload?.s === "uploading" ? upload.progress : null,
+  });
+  const stateNode = state ? <FileStateLine line={state} /> : null;
   const caption = file.caption ? <span className="cf-cap">{renderCaption ? renderCaption(file.caption) : <Linkified text={file.caption} />}</span> : null;
 
   if (batch && batch.length > 1) {
@@ -1034,6 +1136,7 @@ export function FileBubbleBody({
     return (
       <span className="cf-wrap">
         <GoneCard type={view.type} />
+        {state?.tone === "stopped" && state.sub ? <small className="fs-line__sub fs-line__sub--gone">{state.sub}</small> : null}
         {caption}
       </span>
     );
@@ -1064,7 +1167,7 @@ export function FileBubbleBody({
           {open ? <Lightbox files={[file]} start={0} first={first} onGone={onGone} onClose={() => setOpen(false)} /> : null}
         </>
       ) : (
-        <DocCard file={file} view={view} first={first} risky={!!view.risky} onGone={onGone} />
+        <DocCard file={file} view={view} first={first} risky={!!view.risky} onGone={onGone} noDownload={!!state?.noDownload} />
       )}
       {view.risky ? (
         <span className="cf-risky" role="note">
@@ -1073,7 +1176,7 @@ export function FileBubbleBody({
         </span>
       ) : null}
       {caption}
-      {view.own ? <small className="cf-own">{view.own}</small> : null}
+      {stateNode ?? (view.own ? <small className="cf-own">{view.own}</small> : null)}
     </span>
   );
 }

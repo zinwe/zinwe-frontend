@@ -169,7 +169,7 @@ export async function listGroupMessages(id: number, params: { before?: number } 
  * POST /api/chat/groups/<id>/messages/ — a line from the owner, optionally a reply. v1.5: `file_id` attaches an
  * uploaded file (uploadChatFile); `body` may then be blank (it becomes the file's caption).
  */
-export async function sendGroupMessage(id: number, input: { body: string; reply_to?: number | null; file_id?: string }): Promise<ChatMessage> {
+export async function sendGroupMessage(id: number, input: { body: string; reply_to?: number | null; file_id?: string; file_ref?: string }): Promise<ChatMessage> {
   return normaliseMessage(await authedRequest<unknown>(`${BASE}/groups/${id}/messages/`, { method: "POST", body: input }));
 }
 

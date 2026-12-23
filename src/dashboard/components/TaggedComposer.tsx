@@ -11,6 +11,7 @@ import { dropProps, pasteFile, useAttach } from "../chat/useAttach";
 import { NoRoom } from "../chat/fileHold";
 import { useVoiceNote } from "../chat/useVoiceNote";
 import { registerVoiceNote, type Recording } from "../chat/voiceSend";
+import { parseDriveCommand } from "../../lib/driveModel";
 import { DashIcon, type DashIconName } from "./DashIcon";
 import { useTypingSender } from "../live/hub";
 import { adminRoom } from "../live/topics";
@@ -218,7 +219,20 @@ export function TaggedComposer({
   const alertEmail = delivery === "email" && event !== null;
   // v1.5: a file waiting to go with this note.
   const filesOn = useFileSharing();
-  const attach = useAttach();
+  // v1.8 (U4, U5a): this person's admin chat is the files' place; `/drive …` opens the Drive picker.
+  const attach = useAttach({ route: "owner", target: { kind: "admin", id: person.id } });
+  const driveCmd = filesOn && !alertEmail && attach.driveOn ? parseDriveCommand(text) : null;
+  const driveTyped = driveCmd !== null && /^\/drive(\s|$)/i.test(text);
+  const { openPicker } = attach;
+  useEffect(() => {
+    if (driveTyped) openPicker(driveCmd ?? "", true);
+  }, [driveTyped, driveCmd, openPicker]);
+  const pickerOpen = !!attach.picker;
+  const [hadPicker, setHadPicker] = useState(false);
+  if (pickerOpen !== hadPicker) {
+    setHadPicker(pickerOpen);
+    if (!pickerOpen && /^\/drive(\s|$)/i.test(text)) setText("");
+  }
   const canAttach = filesOn && !alertEmail;
   const hasFile = attach.has;
   const fileBlocks = hasFile && (attach.blocksSend || attach.busy);
@@ -253,14 +267,14 @@ export function TaggedComposer({
     setPending(true);
     setError(null);
     const sent = await attach.send(
-      (fileId, caption, last, name) => {
+      (fileId, caption, last, name, ref) => {
         const fallback = caption ? caption.split("\n")[0].slice(0, 80) + (caption.length > 80 ? "…" : "") : `📎 ${name}`;
         return sendMessage(person.id, {
           title: subjectLine(tag, event, fallback),
           body: caption,
           severity: urgency,
           channel: delivery,
-          file_id: fileId,
+          ...(ref ? { file_ref: fileId } : { file_id: fileId }),
           // Sending a note about an alert marks that alert handled (once, with the last file).
           ...(event && last ? { event_id: event.id } : {}),
         });
@@ -278,7 +292,7 @@ export function TaggedComposer({
 
   const send = async () => {
     const body = text.trim();
-    if ((!body && !hasFile) || pending || fileBlocks) return;
+    if ((!body && !hasFile) || pending || fileBlocks || driveTyped) return;
     if (hasFile) {
       void sendFile(body);
       return;
@@ -319,7 +333,7 @@ export function TaggedComposer({
     }
     setError(null);
     try {
-      const file = await registerVoiceNote(rec, person.name);
+      const file = await registerVoiceNote(rec, person.name, { kind: "admin", id: person.id });
       await sendMessage(person.id, {
         title: voicePreview(file.duration_s),
         body: "",
@@ -373,6 +387,11 @@ export function TaggedComposer({
             setNotice(null);
           }}
           onKeyDown={(e) => {
+            if (driveTyped && e.key === "Escape") {
+              e.preventDefault();
+              attach.closePicker();
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void send();

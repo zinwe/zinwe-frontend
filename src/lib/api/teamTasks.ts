@@ -180,6 +180,8 @@ export interface TeamTaskCreate {
   created_via?: string;
   /** TASK-07: files this browser registered (POST /api/chat/files/) to attach at once. */
   attachment_ids?: string[];
+  /** v1.8: Drive files picked on the sheet (`attachment_refs`). */
+  attachment_refs?: string[];
 }
 
 export type TeamTaskPatch = Partial<{
@@ -262,7 +264,7 @@ export async function createTeamTask(input: TeamTaskCreate): Promise<TeamTaskJso
 
 /** POST /api/devices/tasks/ — the v1.4 call (one task for one or more people, and its card in the group). */
 export function createTeamTaskLegacy(input: TeamTaskCreate): Promise<TeamTaskJson> {
-  const { due: _due, source: _source, client_id: _clientId, created_via: _via, attachment_ids: _files, ...v14 } = input;
+  const { due: _due, source: _source, client_id: _clientId, created_via: _via, attachment_ids: _files, attachment_refs: _refs, ...v14 } = input;
   return authedRequest<TeamTaskJson>("/api/devices/tasks/", { method: "POST", body: v14 });
 }
 

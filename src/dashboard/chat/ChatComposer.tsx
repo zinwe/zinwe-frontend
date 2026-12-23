@@ -11,6 +11,8 @@ import { AttachButton, SendTray } from "./ChatFiles";
 import { useFileSharing } from "./fileSharing";
 import { changeGroupMessage, postGroupMessage } from "./groupsSource";
 import { dropProps, pasteFile, useAttach } from "./useAttach";
+import { DriveIcon } from "./DrivePicker";
+import { parseDriveCommand } from "../../lib/driveModel";
 import { useTypingSender } from "../live/hub";
 import { adminRoom, groupRoom } from "../live/topics";
 import type { ReplyTarget } from "./reply";
@@ -92,7 +94,8 @@ export function ChatComposer({
   const phone = useIsPhone();
   // v1.5: a file waiting to go with this message (its chip shows above the box).
   const filesOn = useFileSharing();
-  const attach = useAttach();
+  // v1.8 (U4, U5a): files go to this place (`target`); Drive picks post with `file_ref`.
+  const attach = useAttach({ route: "owner", target: g ? { kind: "group", id: g.id } : person ? { kind: "admin", id: person.memberId } : null });
   const canAttach = filesOn && !edit;
   const hasFile = attach.has && !edit;
   const fileBlocks = hasFile && (attach.blocksSend || attach.busy);
@@ -246,17 +249,42 @@ export function ChatComposer({
   };
 
   const slashWord = edit ? undefined : /^\/(\S*)/.exec(text)?.[1];
-  const slashOpen = onTask !== undefined && slashWord !== undefined && !slashClosed && "task".startsWith(slashWord.toLowerCase()) && !/^\/\S*\n/.test(text);
+  // v1.8 (U5a): `/drive lumen` opens the Drive picker with that search; `/` or `/dr` offers it in the menu.
+  const driveCmd = canAttach && attach.driveOn && !edit ? parseDriveCommand(text) : null;
+  const driveTyped = driveCmd !== null && /^\/drive(\s|$)/i.test(text);
+  const slashTask = onTask !== undefined && slashWord !== undefined && "task".startsWith(slashWord.toLowerCase());
+  const slashDrive = driveCmd !== null && !driveTyped;
+  const slashOpen = (slashTask || slashDrive) && !slashClosed && !/^\/\S*\n/.test(text);
+  const [slashAt, setSlashAt] = useState(0);
+  const slashOpts = [...(slashTask ? (["task"] as const) : []), ...(slashDrive ? (["drive"] as const) : [])];
+  const slashPick = slashOpts[Math.min(slashAt, slashOpts.length - 1)] ?? "task";
   const slashTitle = text.replace(/^\/\S*\s*/, "").trim();
-  const pickSlash = () => {
+  const pickSlash = (which: "task" | "drive" = slashPick) => {
+    if (which === "drive") {
+      setText("/drive ");
+      setSlashClosed(false);
+      textRef.current?.focus();
+      return;
+    }
     onTask?.(slashTitle || undefined);
     setText("");
     setSlashClosed(false);
   };
+  // The picker follows what is typed after /drive; a pick or a close clears the command.
+  const pickerOpen = !!attach.picker;
+  const { openPicker, closePicker } = attach;
+  useEffect(() => {
+    if (driveTyped) openPicker(driveCmd ?? "", true);
+  }, [driveTyped, driveCmd, openPicker]);
+  const [hadPicker, setHadPicker] = useState(false);
+  if (pickerOpen !== hadPicker) {
+    setHadPicker(pickerOpen);
+    if (!pickerOpen && /^\/drive(\s|$)/i.test(text)) setText("");
+  }
 
   const send = async () => {
     const body = text.trim();
-    if ((!body && !hasFile) || pending || slashOpen || fileBlocks) return;
+    if ((!body && !hasFile) || pending || slashOpen || fileBlocks || driveTyped) return;
     if (hasFile) {
       void sendFile(body);
       return;
@@ -310,9 +338,9 @@ export function ChatComposer({
     setError(null);
     if (g) {
       const lines = await attach.send(
-        async (fileId, caption, last) => {
+        async (fileId, caption, last, _name, ref) => {
           // A reply quotes above the last line (the batch grid and its caption sit there).
-          const line = await postGroupMessage(g.id, caption, last ? (reply?.messageId ?? null) : null, fileId);
+          const line = await postGroupMessage(g.id, caption, last ? (reply?.messageId ?? null) : null, fileId, ref);
           onGroupSent?.(line, false);
           return line;
         },
@@ -330,14 +358,14 @@ export function ChatComposer({
       return;
     }
     const sent = await attach.send(
-      async (fileId, caption, last, name) => {
+      async (fileId, caption, last, name, ref) => {
         const fallback = caption ? caption.split("\n")[0].slice(0, 80) + (caption.length > 80 ? "…" : "") : `📎 ${name}`;
         const message = await sendMessage(person.memberId, {
           title: reply && last ? reply.subject : subjectLine(tag, null, fallback),
           body: caption,
           severity: urgency,
           channel: delivery,
-          file_id: fileId,
+          ...(ref ? { file_ref: fileId } : { file_id: fileId }),
         });
         onSent?.(delivery, message);
         return message;
@@ -359,7 +387,7 @@ export function ChatComposer({
     }
     setError(null);
     try {
-      const file = await registerVoiceNote(rec, g ? g.name : (person?.name ?? ""));
+      const file = await registerVoiceNote(rec, g ? g.name : (person?.name ?? ""), g ? { kind: "group", id: g.id } : person ? { kind: "admin", id: person.memberId } : null);
       if (g) {
         const line = await postGroupMessage(g.id, "", reply?.messageId ?? null, file.id);
         onGroupSent?.(line, false);
@@ -419,6 +447,18 @@ export function ChatComposer({
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
+        if (slashOpts.length > 1) setSlashAt((Math.min(slashAt, slashOpts.length - 1) + 1) % slashOpts.length);
+        return;
+      }
+    }
+    if (driveTyped && pickerOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePicker();
+        return;
+      }
+      if (e.key === "Enter" && !composing) {
+        e.preventDefault();
         return;
       }
     }
@@ -474,7 +514,7 @@ export function ChatComposer({
       className="cv-text"
     />,
   ];
-  const sendOff = (!text.trim() && !hasFile) || slashOpen || pending || fileBlocks;
+  const sendOff = (!text.trim() && !hasFile) || slashOpen || pending || fileBlocks || driveTyped;
   const sendButton = (
     <button key="send" type="button" className="csend" aria-label={sendLabel} disabled={sendOff} onClick={() => void send()}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -548,14 +588,15 @@ export function ChatComposer({
         {slashOpen ? (
           <div id="slash-menu" role="listbox" aria-label="Actions" className="cv-slash">
             <span className="cv-slash__head">ACTIONS</span>
+            {slashTask ? (
             <button
               type="button"
               role="option"
-              aria-selected="true"
-              className="slash-opt"
+              aria-selected={slashPick === "task"}
+              className={slashPick === "task" ? "slash-opt" : "slash-opt off"}
               onMouseDown={(e) => {
                 e.preventDefault();
-                pickSlash();
+                pickSlash("task");
               }}
             >
               <span aria-hidden="true" className="cv-slash__mark">
@@ -571,6 +612,30 @@ export function ChatComposer({
                 /task
               </span>
             </button>
+            ) : null}
+            {slashDrive ? (
+              <button
+                type="button"
+                role="option"
+                aria-selected={slashPick === "drive"}
+                className={slashPick === "drive" ? "slash-opt" : "slash-opt off"}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickSlash("drive");
+                }}
+              >
+                <span aria-hidden="true" className="cv-slash__mark">
+                  <DriveIcon size={16} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", lineHeight: 1.3, textAlign: "left" }}>
+                  <b style={{ fontSize: 14 }}>Add a file from Google Drive</b>
+                  <small style={{ fontSize: 12, color: "#6B6B6B" }}>Files already shared in Zinwe</small>
+                </span>
+                <span className="z-mono" style={{ flex: "none", fontSize: 12, color: "#6B6B6B" }}>
+                  /drive
+                </span>
+              </button>
+            ) : null}
             <span style={{ fontSize: 11.5, color: "#6B6B6B", padding: "4px 8px" }}>↑ ↓ to choose · Enter to open · Esc to close</span>
           </div>
         ) : null}

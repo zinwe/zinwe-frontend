@@ -22,6 +22,7 @@ import { CHAT_POLL_MS, CHAT_READ_EVENT } from "./features/chatEvents";
 import { loadGroups } from "./chat/groupsSource";
 import { useChatPrefs } from "./chat/prefs";
 import { useRelayServe } from "./chat/relayServe";
+import { setDriveNames, useDriveJobs } from "./chat/driveStore";
 import { useEntitlements } from "./features/entitlements";
 import { useEventCounts } from "./features/useEventCounts";
 import type { Decision } from "./features/requests";
@@ -149,7 +150,12 @@ export default function AppLayout(): ReactElement {
   const user = account?.user ?? null;
   // v1.5 round 2: files this browser shares are served to the relay while the dashboard is open.
   useRelayServe(user?.id ?? null);
+  // v1.8 (U4, U7): Drive move jobs for this browser, `drive.changed` rules refetch and G3 file states.
+  useDriveJobs(user?.id ?? null);
   const companyName = account?.company?.name || user?.email || " ";
+  const ownerFirstName = (user?.full_name ?? "").trim().split(/\s+/)[0] ?? "";
+  const companyRaw = account?.company?.name ?? "";
+  useEffect(() => setDriveNames(companyRaw, ownerFirstName), [companyRaw, ownerFirstName]);
   const step = account?.onboarding.step;
   const inReview = step === "payment_review";
   // In the dashboard before paying (2026-10-16): a plan waiting for payment, or no plan chosen yet.

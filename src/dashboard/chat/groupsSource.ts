@@ -68,8 +68,11 @@ export function loadGroupMessages(id: number, signal?: AbortSignal): Promise<Cha
 }
 
 /** v1.5: `fileId` attaches an uploaded file (never in the sample: it has no file sharing, so no attach button). */
-export function postGroupMessage(id: number, body: string, replyTo: number | null, fileId?: string): Promise<ChatMessage> {
-  return mode === "sample" ? S.sampleSend(id, body, replyTo) : sendGroupMessage(id, fileId ? { body, reply_to: replyTo, file_id: fileId } : { body, reply_to: replyTo });
+/** v1.8 (§3.8): `ref` = `fileId` is a Drive file picked in the picker, sent as `file_ref` (the server makes a copy row). */
+export function postGroupMessage(id: number, body: string, replyTo: number | null, fileId?: string, ref = false): Promise<ChatMessage> {
+  if (mode === "sample") return S.sampleSend(id, body, replyTo);
+  if (!fileId) return sendGroupMessage(id, { body, reply_to: replyTo });
+  return sendGroupMessage(id, ref ? { body, reply_to: replyTo, file_ref: fileId } : { body, reply_to: replyTo, file_id: fileId });
 }
 
 export function changeGroupMessage(id: number, messageId: number, body: string): Promise<ChatMessage> {

@@ -95,7 +95,8 @@ test("topics: task events reach the task lists, the bell and that task's thread"
 
 test("topics: feed.changed refreshes the bell; unknown and non-owner events are ignored", () => {
   assert.deepEqual(topicsOf("feed.changed", { kinds: ["alert"] }), [TOPIC_FEED]);
-  for (const type of ["drive.changed", "file.drive_job", "work.changed", "todo.upsert", "brand.new.thing"]) assert.deepEqual(topicsOf(type, { member_id: 1, task_id: 2 }), [], type);
+  // v1.8 (U7): drive.changed now has its own topic (tests/v18-drive-b.test.ts); file.drive_job stays a driveStore note.
+  for (const type of ["file.drive_job", "work.changed", "todo.upsert", "brand.new.thing"]) assert.deepEqual(topicsOf(type, { member_id: 1, task_id: 2 }), [], type);
   assert.deepEqual(topicsOf("chat.message.new", null), [TOPIC_LIST, TOPIC_FEED]);
   assert.deepEqual(topicsOf("chat.message.new", "junk"), [TOPIC_LIST, TOPIC_FEED]);
 });

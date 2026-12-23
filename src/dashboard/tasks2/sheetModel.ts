@@ -30,9 +30,12 @@ export function toggleInner(which: InnerList, open: { pick: boolean; ownerPick: 
   return { pick: false, ownerPick: open.ownerPick === item ? -1 : item };
 }
 
-/** A plain line stays 4.5 s; a line with Undo 5 s (as before v1.7, e.g. QuickAdd "Sent to …"). */
+/**
+ * A plain line stays 4.5 s. L83 (1): D1 wins for every toast that carries an Undo: 3 s, so QuickAdd "Sent to … · Undo"
+ * (5 s before v1.8) now matches the Day board and the server undo toasts. Its words are unchanged.
+ */
 export const TOAST_MS = 4500;
-export const TOAST_UNDO_MS = 5000;
+export const TOAST_UNDO_MS = 3000;
 /**
  * The server undo of an owner action (DECISIONS D1, L2, L77 F4/F5 (2)): "Approved · Undo" for 3 s. Day board actions
  * and the v1.6 Approved / Reopened / Cancelled toasts (tasks2 `undoToast`) use it; nothing else does.

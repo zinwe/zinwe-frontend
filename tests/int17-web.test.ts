@@ -57,7 +57,8 @@ test("L77 (2): Day board Undo 3 s with 'Approved ·'; every other toast keeps it
   assert.deepEqual(toastPlan("Approved", true, { day: true }), { ms: DAY_UNDO_MS, text: "Approved ·" });
   assert.equal(DAY_UNDO_MS, 3000);
   assert.deepEqual(toastPlan("Sent to Ravi · due today 5:00 PM.", true), { ms: TOAST_UNDO_MS, text: "Sent to Ravi · due today 5:00 PM." });
-  assert.equal(TOAST_UNDO_MS, 5000);
+  // L83 (1) (v1.8): every toast with an Undo is 3 s; the words stay as they were.
+  assert.equal(TOAST_UNDO_MS, 3000);
   assert.deepEqual(toastPlan("Moved to Today.", false, { day: true }), { ms: TOAST_MS, text: "Moved to Today." });
   assert.deepEqual(toastPlan("Saved.", false), { ms: 4500, text: "Saved." });
 });

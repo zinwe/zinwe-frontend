@@ -17,6 +17,11 @@ export const TOPIC_PREFS = "chat:prefs";
 /** The owner's chat switches (`chat.settings`). */
 export const TOPIC_SETTINGS = "chat:settings";
 
+/** v1.8 (U7): a file's state changed (G3 with `line.file`, applied by `state_at` in driveStore, no thread reload). */
+export const TOPIC_FILES = "files";
+/** v1.8 (U7): Drive connected / disconnected / rules changed (`drive.changed`). */
+export const TOPIC_DRIVE = "drive";
+
 /** A group or direct conversation thread. */
 export const groupTopic = (conversationId: number): string => `chat:g${conversationId}`;
 /** The owner's chat with one member (admin chat, `Message` rows). */
@@ -47,7 +52,13 @@ export function topicsOf(type: string, data: unknown): string[] {
   const conv = num(d?.conversation_id) ?? num(obj(d?.conversation)?.id);
   const member = num(d?.member_id);
   const task = num(d?.task_id);
+  // G3 (spec §3.10): a whole `line.file` is applied on its own by `state_at`; the thread is not reloaded, so the
+  // line's body and `edited_at` stay as held and nothing shows "edited". A cut event (no file) reloads as before.
+  if (type === "chat.message.edited" && d?.reason === "file_state" && obj(obj(d.line)?.file)) return [TOPIC_FILES];
   switch (type) {
+    case "drive.changed":
+      out.push(TOPIC_DRIVE);
+      break;
     case "chat.message.new":
     case "chat.message.edited":
     case "chat.message.deleted":

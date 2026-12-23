@@ -129,7 +129,9 @@ export function TaskForm({
   const clientId = useRef(newClientId());
   // TASK-07: files picked for the new task. They are kept in this browser and registered when Send is pressed; a
   // registered file waits in `ready` until the task is made, so a retry never asks for them twice.
-  const attach = useAttach();
+  // v1.8 (U6): files picked here are for a task not made yet (`new_task`, owner tasks are never personal);
+  // "From Drive" picks go in `attachment_refs`. No videos on a task (L38), 20 files.
+  const attach = useAttach({ route: "owner", target: { kind: "new_task", personal: false }, forTask: true, maxFiles: 20 });
   const [ready, setReady] = useState<ReadyFile[]>([]);
   useEffect(() => {
     if (!editing) titleRef.current?.focus();
@@ -198,10 +200,10 @@ export function TaskForm({
         const waiting = attach.items.filter((it) => !it.posted);
         let n = 0;
         const made = await attach.send(
-          async (id, _caption, _last, name) => {
-            const file = waiting[n]?.file;
+          async (id, _caption, _last, name, ref) => {
+            const item = waiting[n];
             n += 1;
-            return { id, name, size: file?.size ?? 0, mime: file?.type ?? "" };
+            return { id, name, size: item?.ref?.size ?? item?.file.size ?? 0, mime: item?.ref?.mime ?? item?.file.type ?? "", ref };
           },
           { caption: "", chat: `Task: ${f.title.trim()}` },
         );
@@ -227,7 +229,8 @@ export function TaskForm({
         steps,
         ...(f.source ? { source: { kind: f.source.kind, id: f.source.id, url: f.source.url } } : {}),
         client_id: clientId.current,
-        ...(fileIds.length ? { attachment_ids: fileIds.map((x) => x.id) } : {}),
+        ...(fileIds.some((x) => !x.ref) ? { attachment_ids: fileIds.filter((x) => !x.ref).map((x) => x.id) } : {}),
+        ...(fileIds.some((x) => x.ref) ? { attachment_refs: fileIds.filter((x) => x.ref).map((x) => x.id) } : {}),
       });
       say?.(`Sent to ${namesOf(dir, keys)}.`);
       onSent?.(saved);

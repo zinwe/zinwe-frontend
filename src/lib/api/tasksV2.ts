@@ -60,12 +60,25 @@ export function undoTaskAction(id: number, activityId?: number | null): Promise<
   });
 }
 
-/** POST /api/tasks/<id>/attachments/ {file_id}: attach a file this browser registered (POST /api/chat/files/). */
-export function attachTaskFile(id: number, fileId: string): Promise<TeamTaskJson> {
-  return authedRequest<TeamTaskJson>(`/api/tasks/${id}/attachments/`, { method: "POST", body: { file_id: fileId } });
+/**
+ * POST /api/tasks/<id>/attachments/ {file_id}: attach a file this browser registered (POST /api/chat/files/).
+ * v1.8 (§3.8): `ref` = a Drive file picked "From Drive", sent as {file_ref} (the server makes a copy row).
+ */
+export function attachTaskFile(id: number, fileId: string, ref = false): Promise<TeamTaskJson> {
+  return authedRequest<TeamTaskJson>(`/api/tasks/${id}/attachments/`, { method: "POST", body: ref ? { file_ref: fileId } : { file_id: fileId } });
 }
 
 /** DELETE /api/tasks/<id>/attachments/<file_id>/: the file leaves the task and stops being shared. */
 export function detachTaskFile(id: number, fileId: string): Promise<TeamTaskJson> {
   return authedRequest<TeamTaskJson>(`/api/tasks/${id}/attachments/${encodeURIComponent(fileId)}/`, { method: "DELETE" });
+}
+
+/**
+ * L83 (5): GET /api/tasks/?scope=personal&status=all for the owner: the team's own tasks the owner may read
+ * (`owner_can_read` only, D3). One page of up to 300. A server without the owner scope answers 400 / 404: the caller
+ * says so instead of showing anything.
+ */
+export async function listOwnTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
+  const page = await authedRequest<PageJson | TeamTaskJson[]>("/api/tasks/", { query: { scope: "personal", status: "all", limit: 300 }, signal });
+  return Array.isArray(page) ? page : (page?.results ?? []);
 }
