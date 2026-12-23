@@ -3,7 +3,7 @@
  * ("Done · Undo" for 3 s, L2 / D1), the avatar.
  */
 import { useEffect, useState, type ReactElement } from "react";
-import { TOAST_MS, TOAST_UNDO_MS, checkState, initials, statePill, taskSub, undoLeft, undoText, type MemberTask } from "./model";
+import { TOAST_MS, TOAST_UNDO_MS, checkState, filesText, initials, statePill, taskSub, undoLeft, undoText, type MemberTask } from "./model";
 
 export function Avatar({ name, dark = false, size = 36 }: { name: string; dark?: boolean; size?: number }): ReactElement {
   return (
@@ -81,7 +81,15 @@ export function TaskRow({
         <span className="mb-task__title">{task.title}</span>
         <span className={`mb-task__sub${sub.over ? " over" : ""}`}>
           {sub.text}
-          {!home && task.files > 0 ? ` · ${task.files} ${task.files === 1 ? "file" : "files"}. Opens while ${owner}’s PC is on` : ""}
+          {!home && task.files > 0 ? ` · ${filesText(task, owner)}` : ""}
+          {!home && task.filesOnDrive > 0 ? (
+            <span className="tf-drive mb-task__drive">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 4h6l6 10-3 5H6l-3-5zM9 4l6 10M15 4 9 14M3 14h18" />
+              </svg>
+              Drive
+            </span>
+          ) : null}
         </span>
       </div>
       <span className="mb-task__tags">

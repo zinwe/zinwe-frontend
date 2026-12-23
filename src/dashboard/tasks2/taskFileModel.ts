@@ -76,7 +76,8 @@ export function fileLine(f: TaskFile, ctx: FileLineCtx): string {
   if (f.state === "old") return `${size} · ${from} · Kept for 30 days, so it is no longer available.`;
   // v1.8: a Drive file opens anywhere; Drive off says so; an upload in progress still opens from where it was added.
   if (f.drive_state === "ready" || f.opens === "anywhere") return `${size} · ${from} · Opens anywhere`;
-  if (f.drive_state === "off") return `${size} · ${from} · Drive isn’t connected`;
+  // Drive off: only "isn't connected" when no PC or browser copy still opens it (z_chat/files.py `opens`).
+  if (f.drive_state === "off" && f.opens !== "holder_online") return `${size} · ${from} · Drive isn’t connected`;
   if (mine) return `${size} · ${from} · Opens while Zinwe is open here`;
   const pc = ctx.first ? `${ctx.first}’s PC` : "the sender’s PC";
   return ctx.off ? `${size} · ${from} · ${capitalise(pc)} is off. Opens when it is on again` : `${size} · ${from} · Opens while ${pc} is on`;

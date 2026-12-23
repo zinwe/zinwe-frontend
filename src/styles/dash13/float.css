@@ -1735,3 +1735,24 @@ dialog.zn-modal[open] {
     text-overflow: ellipsis;
   }
 }
+
+/* L83 (2) follow-up: the docked group window's thread (GroupThread) takes DashChat's line rules (chat.css scopes them
+   to :is(:where(.zd) .zp-chat, .zf-log), since the dock sits outside .zd); the window keeps its own scrolling. */
+.zf-log .cv-threadwrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.zf-log .cv-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--z-ink);
+}
+.zf-log .cv-bubble {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

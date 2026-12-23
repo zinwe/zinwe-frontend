@@ -337,7 +337,7 @@ export interface TaskJSON {
   status: string;
   people?: TaskPersonJSON[];
   steps?: TaskStepJSON[];
-  attachments?: Array<{ id: string; state?: string }>;
+  attachments?: Array<{ id: string; state?: string; drive?: { state?: string } | null; opens?: string | null }>;
   my_undo?: { activity_id: number; action: string; until: string; seconds_left: number } | null;
   me?: { member_id: number; state: string; can_tick?: number[] } | null;
   status_changed_at?: string | null;
@@ -364,6 +364,8 @@ export interface MemberTask {
   stepsDone: number;
   stepsTotal: number;
   files: number;
+  /** v1.8 (board MemberTasks): how many of them are on Google Drive (open anywhere): the Drive badge on the files chip. */
+  filesOnDrive: number;
   createdAt: number;
   doneAt: number;
   /**
@@ -417,7 +419,8 @@ export function toMemberTask(t: TaskJSON, me: number, receivedAt: number = Date.
     due: dueOf(t),
     stepsDone,
     stepsTotal,
-    files: (t.attachments ?? []).filter((a) => !a.state || a.state === "available" || a.state === "ok").length,
+    files: liveFiles(t).length,
+    filesOnDrive: liveFiles(t).filter((a) => a.drive?.state === "ready" || a.opens === "anywhere").length,
     createdAt: ms(t.created_at),
     // When it closed: the owner's OK (or the member's own tick) is the task's status change; a waiting tick is theirs.
     doneAt: approved || cancelled || own ? ms(t.status_changed_at) || ms(person?.done_at) || ms(t.updated_at) : ms(person?.done_at) || ms(t.status_changed_at) || ms(t.updated_at),
@@ -770,3 +773,17 @@ export function chatList(convs: readonly ConversationJSON[]): ConversationJSON[]
 }
 
 export const DIRECT_PRIVATE = "Private chat. Your company owner cannot read it.";
+
+/** A task's files still shared (the count on the files chip). */
+function liveFiles(t: Pick<TaskJSON, "attachments">): NonNullable<TaskJSON["attachments"]> {
+  return (t.attachments ?? []).filter((a) => !a.state || a.state === "available" || a.state === "ok");
+}
+
+/** The row's files text: "2 files. On Drive, opens anywhere" (all on Drive) or "… Opens while Ananya’s PC is on". */
+export function filesText(task: Pick<MemberTask, "files" | "filesOnDrive">, owner: string): string {
+  if (task.files <= 0) return "";
+  const n = `${task.files} ${task.files === 1 ? "file" : "files"}`;
+  if (task.filesOnDrive >= task.files) return `${n}. On Drive, opens anywhere`;
+  if (task.filesOnDrive > 0) return `${n}. Files with the Drive badge open anywhere`;
+  return `${n}. Opens while ${owner}’s PC is on`;
+}

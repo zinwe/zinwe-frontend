@@ -18,6 +18,7 @@ import { APP_VERSION, webAppHeader } from "../appVersion";
 import { normaliseFile, type ChatFile } from "../chatFileModel";
 import { parseFilesConfig, parseSearch, targetBody, type DriveTarget, type FilesConfig, type SearchRow } from "../driveModel";
 import { chunkSize, type FailReason, type Session } from "../driveUpload";
+import { isOldBackend } from "../driveRuntime";
 import { ApiError, ERROR_COPY, toMessages, type ApiErrorKind } from "./errors";
 import { API_BASE } from "./http";
 import { memberRequest, MemberApiError } from "./member";
@@ -128,13 +129,17 @@ async function call<T>(route: FileRoute, tail: string, opts: { method?: "GET" | 
 
 const idTail = (id: string, tail: string) => `${encodeURIComponent(id)}/${tail}`;
 
-/** GET {P}. Any failure (an old server without the route, a network blip) reads as "no Drive": v1.7 behaviour. */
+/**
+ * GET {P}. A server that has no such route (403 / 404 / 405: an old backend) reads as "no Drive": v1.7 behaviour.
+ * Anything else (offline, a timeout, 5xx, 429, 401) throws, so the caller keeps no answer and asks again later
+ * instead of pinning v1.7 mode for the whole session.
+ */
 export async function getFilesConfig(route: FileRoute, browserId?: string, signal?: AbortSignal): Promise<FilesConfig> {
   try {
     return parseFilesConfig(await call(route, "", { query: route === "owner" ? { browser_id: browserId } : undefined, signal }));
   } catch (e) {
-    if (signal?.aborted) throw e;
-    return parseFilesConfig(null);
+    if (!signal?.aborted && e instanceof ApiError && isOldBackend(e.status)) return parseFilesConfig(null);
+    throw e;
   }
 }
 

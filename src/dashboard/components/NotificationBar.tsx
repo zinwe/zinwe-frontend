@@ -6,6 +6,7 @@ import { readSnoozed, snooze, unsnooze } from "../float/barSnooze";
 import { ICON } from "../ui/icons";
 import { ZIcon } from "../ui/ZIcon";
 import "../../styles/dash13/float.css";
+import { UNDO_TOAST_MS } from "../ui/toastTiming";
 
 type Tone = "orange" | "amber" | "dark";
 
@@ -63,7 +64,8 @@ export function NotificationBar({ items }: { items: Announcement[] }): ReactElem
 
   useEffect(() => {
     if (!justHidden) return;
-    const id = window.setTimeout(() => setJustHidden(null), 6000);
+    // L83 (1): the "Hidden · Undo" note is a toast with an Undo: 3 s.
+    const id = window.setTimeout(() => setJustHidden(null), UNDO_TOAST_MS);
     return () => window.clearTimeout(id);
   }, [justHidden]);
 

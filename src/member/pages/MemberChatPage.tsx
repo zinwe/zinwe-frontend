@@ -188,13 +188,19 @@ export default function MemberChatPage(): ReactElement {
   // a private 1:1 takes "From Drive" only. Otherwise the menu says to send files from the PC. L36 (no recording) stays.
   const target: DriveTarget | null = sel === "owner" ? { kind: "admin", id: null } : conv ? { kind: conv.kind === "direct" ? "direct" : "group", id: conv.id } : null;
   const attach = useAttach({ route: "member", target: me.files_send === "drive" ? target : null, company: me.company.name });
+  // Files picked for one chat never go to another: a chat change empties the tray, the picker and the ask sheet.
+  const clearAttach = attach.clear;
+  useEffect(() => {
+    clearAttach();
+  }, [key, clearAttach]);
 
   const sendFiles = async (body: string, chat: string) => {
     setSending(true);
     setError("");
     const lines = await attach.send(
-      async (fileId, caption, _last, _name, isRef) => {
-        const line = await deliver(chat, caption, newClientRef(), isRef ? { file_ref: fileId } : { file_id: fileId });
+      async (fileId, caption, _last, _name, isRef, clientRef) => {
+        // The tray file's own client_ref, the same on every retry (core C49): a line whose answer was lost is not posted twice.
+        const line = await deliver(chat, caption, clientRef, isRef ? { file_ref: fileId } : { file_id: fileId });
         if (line && latest.current.key === chat) setLines((l) => [...l, line]);
         return line;
       },

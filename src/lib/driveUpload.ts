@@ -10,6 +10,13 @@
  * - 404 / 410 = the session is gone: ask the server for a new one (`newSession`), at most `maxSessions` in all.
  * - 403 with a storage-quota reason = `quota`; a cancel = `cancelled`; anything else after the retries = `network`
  *   or `other`.
+ * - A 308 that moves nothing forward (Google keeps refusing, or its `Range` header can't be read cross-origin) is
+ *   asked once more with a `bytes * /size` status query; after `maxStalls` answers in a row that make no progress the
+ *   upload fails with `other` ("no_progress") instead of re-sending the same chunk for ever.
+ * - Offline or a hidden (sleeping) tab: a network error waits for `waitReady` (the browser's `online` /
+ *   `visibilitychange`) without using up a retry, then resumes with a status query.
+ * - `progress` (optional) is the caller's in-memory handle: the session and the next byte, kept as the upload runs, so
+ *   a later Retry resumes the same session (`resume: true`) instead of starting from byte 0 on a new registration.
  *
  * Pure apart from the injected `put` (fetch in the browser, a fake in the node tests) and `sleep`.
  */
@@ -53,6 +60,27 @@ export interface UploadOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Sessions in all, the first included (server cap: 5). */
   maxSessions?: number;
+  /** 308 answers in a row that make no progress before the upload gives up (`other`). */
+  maxStalls?: number;
+  /** True while the browser is offline or the tab is hidden: a network error then waits instead of retrying. */
+  paused?: () => boolean;
+  /** Resolves when the browser is back (online and visible); rejects on abort. */
+  waitReady?: (signal?: AbortSignal) => Promise<void>;
+  /** The caller's in-memory handle (session + next byte), updated as the upload runs; never stored. */
+  progress?: UploadProgress;
+  /** Start with a status query (a Retry of an upload that already sent bytes to this session). */
+  resume?: boolean;
+}
+
+/** Where an upload got to: kept in memory only, so a Retry resumes the same Google session. */
+export interface UploadProgress {
+  session: Session;
+  sessions: number;
+  at: number;
+}
+
+export function newProgress(session: Session): UploadProgress {
+  return { session, sessions: 1, at: 0 };
 }
 
 /** A chunk size Google accepts: a positive multiple of 256 KiB (8 MiB when the server didn't say). */
@@ -99,40 +127,53 @@ export async function uploadToSession(blob: Blob, first: Session, opts: UploadOp
   const retries = opts.retries ?? 4;
   const sleep = opts.sleep ?? realSleep;
   const maxSessions = opts.maxSessions ?? 5;
+  const maxStalls = opts.maxStalls ?? 3;
   const size = blob.size;
-  let session = first;
-  let sessions = 1;
-  let chunk = chunkSize(session.chunk_bytes);
-  let at = 0;
+  // With a handle, its session wins over `first` (a Retry resumes where the last run stopped).
+  const p: UploadProgress = opts.progress ?? newProgress(first);
+  let chunk = chunkSize(p.session.chunk_bytes);
   let fails = 0;
-  let resync = false;
+  let stalls = 0;
+  let resync = !!opts.resume && size > 0;
 
   const swap = async (): Promise<void> => {
-    if (!opts.newSession || sessions >= maxSessions) throw new UploadFailed("other", "session_gone");
-    session = await opts.newSession();
-    sessions += 1;
-    chunk = chunkSize(session.chunk_bytes);
-    at = 0;
+    if (!opts.newSession || p.sessions >= maxSessions) throw new UploadFailed("other", "session_gone");
+    p.session = await opts.newSession();
+    p.sessions += 1;
+    chunk = chunkSize(p.session.chunk_bytes);
+    p.at = 0;
+    stalls = 0;
     resync = false;
   };
 
   for (;;) {
     if (aborted(signal)) throw new UploadFailed("cancelled");
+    const asked = resync;
     let res: PutResult;
     try {
       if (resync) {
         // Where did Google get to? (`bytes */size`, no body)
-        res = await put(session.session_url, { headers: { "Content-Range": `bytes */${size}` }, body: null, signal });
+        res = await put(p.session.session_url, { headers: { "Content-Range": `bytes */${size}` }, body: null, signal });
       } else {
-        const end = Math.min(size, at + chunk) - 1;
-        res = await put(session.session_url, {
-          headers: { "Content-Range": contentRange(at, end, size) },
-          body: size === 0 ? null : blob.slice(at, end + 1),
+        const end = Math.min(size, p.at + chunk) - 1;
+        res = await put(p.session.session_url, {
+          headers: { "Content-Range": contentRange(p.at, end, size) },
+          body: size === 0 ? null : blob.slice(p.at, end + 1),
           signal,
         });
       }
     } catch {
       if (aborted(signal)) throw new UploadFailed("cancelled");
+      if (opts.paused?.() && opts.waitReady) {
+        // Offline or a sleeping tab: wait for the browser to be back, without using up a retry.
+        try {
+          await opts.waitReady(signal);
+        } catch {
+          throw new UploadFailed("cancelled");
+        }
+        resync = true;
+        continue;
+      }
       if (fails >= retries) throw new UploadFailed("network");
       await sleep(backoff(fails));
       fails += 1;
@@ -142,14 +183,35 @@ export async function uploadToSession(blob: Blob, first: Session, opts: UploadOp
     if (res.status === 200 || res.status === 201) {
       const id = driveIdOf(res.body);
       if (!id) throw new UploadFailed("other", "no_id");
+      p.at = size;
       opts.onProgress?.(size, size);
       return id;
     }
     if (res.status === 308) {
-      at = nextByte(res.range);
-      resync = false;
+      const next = nextByte(res.range);
       fails = 0;
-      opts.onProgress?.(at, size);
+      if (asked) {
+        // A status answer says where Google is; it never counts as progress or as a stall by itself, unless it
+        // still shows nothing kept after a chunk went unanswered.
+        if (next > p.at) stalls = 0;
+        else if (stalls > 0 && (stalls += 1) >= maxStalls) throw new UploadFailed("other", "no_progress");
+        p.at = Math.min(next, size);
+        resync = false;
+        opts.onProgress?.(p.at, size);
+        continue;
+      }
+      if (next > p.at) {
+        p.at = Math.min(next, size);
+        stalls = 0;
+        resync = false;
+        opts.onProgress?.(p.at, size);
+        continue;
+      }
+      // The chunk went nowhere (Google refused it, or `Range` isn't readable here): ask where Google is once,
+      // and give up after `maxStalls` answers in a row without progress.
+      stalls += 1;
+      if (stalls >= maxStalls) throw new UploadFailed("other", "no_progress");
+      resync = true;
       continue;
     }
     if (res.status === 404 || res.status === 410) {
@@ -166,6 +228,41 @@ export async function uploadToSession(blob: Blob, first: Session, opts: UploadOp
     }
     throw new UploadFailed("other", `status_${res.status}`);
   }
+}
+
+/** The browser is offline, or the tab is hidden (it may be frozen): a failed chunk waits for `browserReady`. */
+export function browserPaused(): boolean {
+  const nav = (globalThis as { navigator?: { onLine?: boolean } }).navigator;
+  const doc = (globalThis as { document?: { visibilityState?: string } }).document;
+  return nav?.onLine === false || doc?.visibilityState === "hidden";
+}
+
+/** Resolves once the browser is online and the tab visible again (rejects on abort). */
+export function browserReady(signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (!browserPaused()) {
+      resolve();
+      return;
+    }
+    const w = globalThis as unknown as Window;
+    const check = () => {
+      if (browserPaused()) return;
+      done();
+      resolve();
+    };
+    const stop = () => {
+      done();
+      reject(new UploadFailed("cancelled"));
+    };
+    const done = () => {
+      w.removeEventListener("online", check);
+      w.document?.removeEventListener("visibilitychange", check);
+      signal?.removeEventListener("abort", stop);
+    };
+    w.addEventListener("online", check);
+    w.document?.addEventListener("visibilitychange", check);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
 }
 
 /** The browser's `put`. Default redirect mode on purpose: a 308 without Location comes back as it is ("manual" would make it opaque). */

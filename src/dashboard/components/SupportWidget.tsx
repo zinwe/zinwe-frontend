@@ -21,6 +21,7 @@ import { Sk, Spinner } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
 import { Linkified } from "./Linkified";
 import "../../styles/dash13/float.css";
+import { toastMs } from "../ui/toastTiming";
 
 const CATEGORIES: ReadonlyArray<{ value: SupportCategory; label: string }> = [
   { value: "question", label: "A question" },
@@ -103,10 +104,10 @@ export function SupportWidget({ userId }: { userId?: number }): ReactElement | n
     return () => window.removeEventListener(SUPPORT_SHOW_EVENT, showFabAgain);
   }, [showFabAgain]);
 
-  // The toast goes after 6 seconds (board `flash`).
+  // The toast goes after 6 seconds (board `flash`); one with an Undo after 3 s (L83 (1)).
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 6000);
+    const id = window.setTimeout(() => setToast(null), toastMs(toast.undo, 6000));
     return () => window.clearTimeout(id);
   }, [toast]);
 

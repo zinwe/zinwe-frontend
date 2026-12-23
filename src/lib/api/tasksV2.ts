@@ -1,5 +1,5 @@
 import { authedRequest } from "./http";
-import { loadDay, stampUndo, walkAssigned, type DayBoardAnswer, type PageJson } from "./tasksV2Model";
+import { loadDay, stampUndo, walkAssigned, walkPages, type DayBoardAnswer, type PageJson } from "./tasksV2Model";
 import type { TaskBoardJson, TeamTaskJson } from "./teamTasks";
 
 export type { DayBoardAnswer } from "./tasksV2Model";
@@ -75,10 +75,11 @@ export function detachTaskFile(id: number, fileId: string): Promise<TeamTaskJson
 
 /**
  * L83 (5): GET /api/tasks/?scope=personal&status=all for the owner: the team's own tasks the owner may read
- * (`owner_can_read` only, D3). One page of up to 300. A server without the owner scope answers 400 / 404: the caller
- * says so instead of showing anything.
+ * (`owner_can_read` only, D3; served since v1.7). Every page (300 each, `next_cursor`), up to OWN_PAGES; `more` = the
+ * list was cut there.
  */
-export async function listOwnTasks(signal?: AbortSignal): Promise<TeamTaskJson[]> {
-  const page = await authedRequest<PageJson | TeamTaskJson[]>("/api/tasks/", { query: { scope: "personal", status: "all", limit: 300 }, signal });
-  return Array.isArray(page) ? page : (page?.results ?? []);
+export const OWN_PAGES = 5;
+
+export async function listOwnTasks(signal?: AbortSignal): Promise<{ tasks: TeamTaskJson[]; more: boolean }> {
+  return walkPages((query) => authedRequest<PageJson>("/api/tasks/", { query, signal }), { scope: "personal", status: "all", limit: "300" }, Date.now, OWN_PAGES);
 }

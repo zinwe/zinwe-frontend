@@ -324,7 +324,7 @@ test("U5: /drive in a composer", () => {
   assert.equal(parseDriveCommand("/drive lumen"), "lumen");
   assert.equal(parseDriveCommand("/drive"), "");
   assert.equal(parseDriveCommand("/dr"), "");
-  assert.equal(parseDriveCommand("/"), null);
+  assert.equal(parseDriveCommand("/"), "", "a bare / offers /drive in the menu (board c-2)");
   assert.equal(parseDriveCommand("/task fix"), null);
   assert.equal(parseDriveCommand("/dr lumen"), null, "the word must be complete before a search");
   assert.equal(parseDriveCommand("hello /drive"), null);

@@ -48,7 +48,7 @@ import { isVoiceNote } from "../../lib/voiceNote";
 import { VoicePlayer } from "./VoicePlayer";
 import { AskSheet, DriveIcon, DrivePicker, FileStateLine } from "./DrivePicker";
 import { fileStateLine, MENU_COPY } from "../../lib/driveModel";
-import { useDriveNames, useFileState, useUpload } from "./driveStore";
+import { retryUpload, useDriveNames, useFileState, useFileStates, useUpload } from "./driveStore";
 import "../../styles/dash13/chatfiles.css";
 
 /**
@@ -84,6 +84,10 @@ const LEFT = "m15 18-6-6 6-6";
 const RIGHT = "m9 18 6-6-6-6";
 const PLUS = "M12 5v14M5 12h14";
 const MONITOR = "M3 4h18v12H3zM8 20h8M12 16v4";
+/** Under an owner's file whose Drive upload stopped (board c-5 state line + a retry). */
+const DRIVE_RETRY = "Couldn’t send to Google Drive. Try again";
+/** Room the two-row menu needs to open below its button (two rows, a note, the padding). */
+const TWO_ROW_MENU_H = 230;
 
 function Svg({ d, size = 18, stroke = 2 }: { d: string; size?: number; stroke?: number }): ReactElement {
   return (
@@ -172,6 +176,8 @@ export function AttachButton({
   label?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
+  /** The two-row menu opens below its button when there is room (task sheet, board t-driveadd), else above. */
+  const [down, setDown] = useState(false);
   const doc = useRef<HTMLInputElement>(null);
   const media = useRef<HTMLInputElement>(null);
   const any = useRef<HTMLInputElement>(null);
@@ -232,7 +238,13 @@ export function AttachButton({
         aria-expanded={open}
         disabled={disabled || attach.busy}
         onMouseDown={(e) => e.preventDefault() /* phones: keep the keyboard as it is */}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open && twoRow) {
+            const r = trigger.current?.getBoundingClientRect();
+            setDown(!!r && window.innerHeight - r.bottom >= TWO_ROW_MENU_H);
+          }
+          setOpen((o) => !o);
+        }}
       >
         {variant === "tile" ? (
           <>
@@ -251,7 +263,7 @@ export function AttachButton({
       {open ? (
         <>
           <button type="button" tabIndex={-1} aria-label="Close menu" className="cf-scrim" onClick={() => close()} />
-          <div ref={menu} className="cf-amenu" role="menu" aria-label={FILE_COPY.attach} onKeyDown={onKey}>
+          <div ref={menu} className={cx("cf-amenu", twoRow && "cf-amenu--two", twoRow && down && "cf-amenu--down")} role="menu" aria-label={FILE_COPY.attach} onKeyDown={onKey}>
             {twoRow ? (
               // Member web and task sheets (boards mc-1, t-driveadd): two rows, each with its hint.
               <>
@@ -261,7 +273,8 @@ export function AttachButton({
                   </span>
                   <span className="cf-amenu__two">
                     {MENU_COPY.fromComputer}
-                    <small>{attach.localHint ?? MENU_COPY.taskComputerHint}</small>
+                    {/* Off (a private chat, Drive not on): the note below says why; no "Goes to Google Drive" over it. */}
+                    {attach.localOn ? <small>{attach.localHint ?? MENU_COPY.taskComputerHint}</small> : null}
                   </span>
                 </button>
                 {attach.localOff ? <p className="cf-amenu__off">{attach.localOff}</p> : null}
@@ -1105,6 +1118,8 @@ export function FileBubbleBody({
   const held = useHeld();
   // v1.8 (U7): the newest file state (a G3 event wins when its `state_at` is newer) and this browser's own upload.
   const file = useFileState(lineFile);
+  // A batch's files take their G3 states too (a stopped or failed file inside the grid shows as such at once).
+  const batchFiles = useFileStates(batch);
   const upload = useUpload(file?.id);
   const names = useDriveNames();
   const heldHere = !!file && held.some((h) => h.id === file.id);
@@ -1119,14 +1134,25 @@ export function FileBubbleBody({
     ownerName: names.owner ? `${names.owner} (you)` : "",
     uploading: upload?.s === "uploading" ? upload.progress : null,
   });
-  const stateNode = state ? <FileStateLine line={state} /> : null;
+  // Owner's own file whose Drive upload stopped (here, or before a reload) while this browser still keeps it: Try again.
+  const canRetryUpload = (upload?.s === "failed" && upload.retry) || (!upload && (file.mine ?? mine) && heldHere && file.store === "drive" && file.drive_state === "failed" && file.state === "ok");
+  const stateNode = state ? (
+    <>
+      <FileStateLine line={state} />
+      {canRetryUpload ? (
+        <button type="button" className="fs-retry" onClick={() => void retryUpload(file.id)}>
+          {DRIVE_RETRY}
+        </button>
+      ) : null}
+    </>
+  ) : null;
   const caption = file.caption ? <span className="cf-cap">{renderCaption ? renderCaption(file.caption) : <Linkified text={file.caption} />}</span> : null;
 
   if (batch && batch.length > 1) {
     const own = (file.mine ?? mine) && batch.some((f) => held.some((h) => h.id === f.id));
     return (
       <span className="cf-wrap">
-        <BatchGrid files={batch} first={first} />
+        <BatchGrid files={batchFiles} first={first} />
         {caption}
         {own ? <small className="cf-own">{FILE_COPY.ownBrowser}</small> : null}
       </span>

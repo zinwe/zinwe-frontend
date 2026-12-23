@@ -17,6 +17,7 @@ import { needsLine } from "./needs";
 import { TipBody, type TipRow } from "../ui/Tooltip";
 import type { Tip } from "../ui/useTip";
 import { ZIcon } from "../ui/ZIcon";
+import { toastMs } from "../ui/toastTiming";
 
 /** Needs you shows this many, then "Show all (N)". */
 const NEEDS_FIRST = 7;
@@ -64,7 +65,7 @@ interface Need {
 interface Last {
   text: string;
   undo?: () => void;
-  /** How long the toast stays (default 8 s; a task's "Approved · Undo" is 3 s). */
+  /** How long the toast stays without an Undo (default 8 s); any toast with an Undo is 3 s (L83 (1)). */
   ms?: number;
 }
 
@@ -121,7 +122,8 @@ export function NeedsCard({
 
   useEffect(() => {
     if (!last) return;
-    const id = window.setTimeout(() => setLast(null), last.ms ?? 8000);
+    // L83 (1): a toast with an Undo stays 3 s; the others keep their own time.
+    const id = window.setTimeout(() => setLast(null), toastMs(!!last.undo, last.ms ?? 8000));
     return () => window.clearTimeout(id);
   }, [last]);
 

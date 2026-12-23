@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { ZIcon, type IconName } from "./ZIcon";
+import { UNDO_TOAST_MS } from "./toastTiming";
 
 /** CompShimmer: a grey placeholder in the exact shape of what's coming. */
 export function Sk({
@@ -202,7 +203,9 @@ export function Sheet({
 }
 
 /** One-line confirmation at the bottom (with an optional Undo). */
-export function ZToast({ text, onUndo, onDone, ms = 4000 }: { text: string; onUndo?: () => void; onDone: () => void; ms?: number }): ReactElement {
+export function ZToast({ text, onUndo, onDone, ms: given }: { text: string; onUndo?: () => void; onDone: () => void; ms?: number }): ReactElement {
+  // L83 (1): with an Undo it stays 3 s; without one, 4 s unless the screen says otherwise.
+  const ms = onUndo ? UNDO_TOAST_MS : (given ?? 4000);
   useEffect(() => {
     const id = window.setTimeout(onDone, ms);
     return () => window.clearTimeout(id);

@@ -198,7 +198,7 @@
   max-height: 520px;
   min-height: 380px;
 }
-:where(.zd) .zp-chat .cv-sep {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-sep {
   padding: 3px 12px;
   border-radius: 999px;
   background: var(--z-surface-2);
@@ -206,7 +206,7 @@
   font-size: 12px;
   font-weight: 600;
 }
-:where(.zd) .zp-chat .msg {
+:is(:where(.zd) .zp-chat, .zf-log) .msg {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -218,26 +218,26 @@
     background-color 0.3s,
     box-shadow 0.3s;
 }
-:where(.zd) .zp-chat .msg.out {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.out {
   align-items: flex-end;
 }
-:where(.zd) .zp-chat .msg.in {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.in {
   align-items: flex-start;
 }
-:where(.zd) .zp-chat .msg.flash {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.flash {
   background: var(--z-accent-tint);
   box-shadow: 0 0 0 4px var(--z-accent-tint);
 }
-:where(.zd) .zp-chat .mrow {
+:is(:where(.zd) .zp-chat, .zf-log) .mrow {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
 }
-:where(.zd) .zp-chat .msg.out .mrow {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.out .mrow {
   flex-direction: row-reverse;
 }
-:where(.zd) .zp-chat .cv-bubble {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble {
   max-width: 440px;
   min-width: 0;
   padding: 10px 14px;
@@ -246,20 +246,20 @@
 }
 /* The Windows app's bubbles (owner note p_chat, 5 Nov 2026): yours light orange, theirs light grey, ink text on
    both, on a white thread. */
-:where(.zd) .zp-chat .cv-bubble.out {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.out {
   background: var(--z-accent-tint);
   color: var(--z-ink);
   border-bottom-right-radius: 4px;
 }
-:where(.zd) .zp-chat .cv-bubble.in {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.in {
   background: var(--z-surface-2);
   color: var(--z-ink);
   border-bottom-left-radius: 4px;
 }
-:where(.zd) .zp-chat .cv-bubble.out a {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.out a {
   color: var(--z-accent-ink);
 }
-:where(.zd) .zp-chat .quote {
+:is(:where(.zd) .zp-chat, .zf-log) .quote {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -275,28 +275,28 @@
   background: var(--z-surface-2);
   color: var(--z-ink-2);
 }
-:where(.zd) .zp-chat .cv-bubble.out .quote {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.out .quote {
   background: rgba(255, 255, 255, 0.6);
   color: var(--z-ink-2);
 }
-:where(.zd) .zp-chat .cv-bubble.in .quote {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.in .quote {
   background: var(--z-surface);
 }
-:where(.zd) .zp-chat .quote-who {
+:is(:where(.zd) .zp-chat, .zf-log) .quote-who {
   font-size: 12px;
   color: var(--z-accent-text);
 }
-:where(.zd) .zp-chat .cv-bubble.out .quote-who {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.out .quote-who {
   color: var(--z-accent-ink);
 }
-:where(.zd) .zp-chat .qt {
+:is(:where(.zd) .zp-chat, .zf-log) .qt {
   display: block;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:where(.zd) .zp-chat .cv-reply {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-reply {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -310,22 +310,22 @@
   cursor: pointer;
 }
 /* A bigger hit area than the 11 px text, without making the line taller. */
-:where(.zd) .zp-chat .cv-reply::after {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-reply::after {
   content: "";
   position: absolute;
   inset: -10px -8px;
 }
-:where(.zd) .zp-chat .cv-reply:hover {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-reply:hover {
   color: var(--z-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-:where(.zd) .zp-chat .cv-reply:focus-visible {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-reply:focus-visible {
   outline: 2px solid var(--z-accent);
   outline-offset: 2px;
   border-radius: 4px;
 }
-:where(.zd) .zp-chat .cv-meta {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-meta {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -333,13 +333,13 @@
   font-size: 11px;
   color: var(--z-ink-3);
 }
-:where(.zd) .zp-chat .cv-rc {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-rc {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   color: var(--z-ink-3);
 }
-:where(.zd) .zp-chat .cv-rc.seen {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-rc.seen {
   color: var(--z-accent-text);
   font-weight: 600;
 }
@@ -629,10 +629,10 @@
   :is(:where(.zd) .zp-chat, .zf-wcomp) .cv-tools .tc-dd__btn {
     min-height: 44px;
   }
-  :where(.zd) .zp-chat .mrow {
+  :is(:where(.zd) .zp-chat, .zf-log) .mrow {
     flex-wrap: wrap;
   }
-  :where(.zd) .zp-chat .cv-bubble {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-bubble {
     max-width: 100%;
   }
   :where(.zd) .zp-chat .cv-card {
@@ -644,7 +644,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.zd) .zp-chat .msg,
+  :is(:where(.zd) .zp-chat, .zf-log) .msg,
   :where(.zd) .zp-chat .cv-chev {
     transition: none;
   }
@@ -664,7 +664,7 @@
 :where(.zd) .zp-chat .cv-threadwrap > .cv-thread {
   flex: 1 1 auto;
 }
-:where(.zd) .zp-chat .cv-newpill {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-newpill {
   position: absolute;
   left: 50%;
   bottom: 12px;
@@ -685,7 +685,7 @@
   cursor: pointer;
   box-shadow: 0 10px 24px -12px rgba(20, 18, 16, 0.6);
 }
-:where(.zd) .zp-chat .cv-newpill:hover {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-newpill:hover {
   background: var(--z-ink);
 }
 @keyframes cv-msg-in {
@@ -698,10 +698,10 @@
     transform: none;
   }
 }
-:where(.zd) .zp-chat .msg.new {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.new {
   animation: cv-msg-in 180ms ease-out both;
 }
-:where(.zd) .zp-chat .msg.out.new {
+:is(:where(.zd) .zp-chat, .zf-log) .msg.out.new {
   transform-origin: right bottom;
 }
 :is(:where(.zd) .zp-chat, .zf-wcomp) .cicon.ctask {
@@ -820,7 +820,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(.zd) .zp-chat .msg.new {
+  :is(:where(.zd) .zp-chat, .zf-log) .msg.new {
     animation: none;
   }
   :where(.zd) .zp-chat .cv-track__bar {
@@ -841,7 +841,7 @@
   color: var(--z-ink-4);
   font-style: italic;
 }
-:where(.zd) .zp-chat .cv-replyat {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-replyat {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -918,7 +918,7 @@
 }
 :where(.zd) .zp-chat .cv-find,
 :where(.zd) .zp-chat .cv-hdot,
-:where(.zd) .zp-chat .cv-acts {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-acts {
   display: none;
 }
 
@@ -1182,20 +1182,20 @@
   }
 
   /* The thread: no Reply link under each line (tap the line instead); a group shares one time line. */
-  :where(.zd) .zp-chat .cv-replyat {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-replyat {
     display: none;
   }
-  :where(.zd) .zp-chat .msg.grp > .cv-meta {
+  :is(:where(.zd) .zp-chat, .zf-log) .msg.grp > .cv-meta {
     display: none;
   }
-  :where(.zd) .zp-chat .msg.grp {
+  :is(:where(.zd) .zp-chat, .zf-log) .msg.grp {
     margin-bottom: -10px;
   }
   /* Floats over the time line under it, so opening it moves nothing (a layout shift would scroll and close it). */
-  :where(.zd) .zp-chat .msg:has(> .cv-acts) {
+  :is(:where(.zd) .zp-chat, .zf-log) .msg:has(> .cv-acts) {
     position: relative;
   }
-  :where(.zd) .zp-chat .cv-acts {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-acts {
     position: absolute;
     top: calc(100% - 22px);
     z-index: 5;
@@ -1205,7 +1205,7 @@
     background: var(--z-ink);
     box-shadow: 0 8px 20px -8px rgba(20, 18, 16, 0.4);
   }
-  :where(.zd) .zp-chat .cv-acts button {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-acts button {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -1218,7 +1218,7 @@
     color: var(--z-on-ink);
     cursor: pointer;
   }
-  :where(.zd) .zp-chat .cv-acts button + button {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-acts button + button {
     border-left: 1px solid rgba(255, 255, 255, 0.18);
   }
 
@@ -1819,25 +1819,25 @@
   flex-direction: column;
   gap: 10px;
 }
-:where(.zd) .zp-chat .cv-tline {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-tline {
   max-width: 92%;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
-:where(.zd) .zp-chat .cv-tline.out {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-tline.out {
   align-self: flex-end;
   align-items: flex-end;
 }
-:where(.zd) .zp-chat .cv-tline.in {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-tline.in {
   align-self: flex-start;
 }
-:where(.zd) .zp-chat .cv-tline__who {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-tline__who {
   font-size: 11px;
   font-weight: 600;
   color: var(--z-ink-2);
 }
-:where(.zd) .zp-chat .cv-tline .cv-bubble {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-tline .cv-bubble {
   max-width: none;
 }
 :where(.zd) .zp-chat .cv-tpanel__compose {
@@ -2077,36 +2077,36 @@
 }
 
 /* A group's thread: who wrote it above their line, system lines in the middle, @ names, Edit / Delete on hover. */
-:where(.zd) .zp-chat .cv-sender {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-sender {
   padding: 0 4px;
   font-size: 12px;
   font-weight: 600;
 }
-:where(.zd) .zp-chat .cv-sys {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-sys {
   display: flex;
   justify-content: center;
   padding: 2px 12px;
 }
-:where(.zd) .zp-chat .cv-sys span {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-sys span {
   font-size: 12px;
   color: var(--z-ink-3);
   text-align: center;
 }
-:where(.zd) .zp-chat .cv-mention {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-mention {
   font-weight: 600;
   color: var(--z-accent-text);
 }
-:where(.zd) .zp-chat .cv-bubble.del {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-bubble.del {
   font-style: italic;
   color: var(--z-ink-3);
 }
-:where(.zd) .zp-chat .cv-mx {
+:is(:where(.zd) .zp-chat, .zf-log) .cv-mx {
   display: none;
   align-items: center;
   gap: 4px;
 }
-:where(.zd) .zp-chat .msg:hover .cv-mx,
-:where(.zd) .zp-chat .msg:focus-within .cv-mx {
+:is(:where(.zd) .zp-chat, .zf-log) .msg:hover .cv-mx,
+:is(:where(.zd) .zp-chat, .zf-log) .msg:focus-within .cv-mx {
   display: inline-flex;
 }
 :is(:where(.zd) .zp-chat, .zf-wcomp) .slash-opt.off {
@@ -2331,7 +2331,7 @@
   :where(.zd) .zp-chat.m-list .cv-row:last-child .conv-text {
     border-bottom: 0;
   }
-  :where(.zd) .zp-chat .cv-mx {
+  :is(:where(.zd) .zp-chat, .zf-log) .cv-mx {
     display: none !important;
   }
   :where(.zd) .zp-chat .cv-ctab {

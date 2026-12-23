@@ -2,6 +2,7 @@
  * INT-17W (L77 F4/F5 (1), (2)): pure parts of the New task sheet's keys and of the tasks toast.
  * No React here: the unit tests run it under plain Node.
  */
+import { UNDO_TOAST_MS } from "../ui/toastTiming.ts";
 
 /** Which inner list a key came from: "Add people or a group" (`.tv-who`) or a checklist item's "Who does it" (`.tv-own`). */
 export type InnerList = "who" | "own";
@@ -35,12 +36,12 @@ export function toggleInner(which: InnerList, open: { pick: boolean; ownerPick: 
  * (5 s before v1.8) now matches the Day board and the server undo toasts. Its words are unchanged.
  */
 export const TOAST_MS = 4500;
-export const TOAST_UNDO_MS = 3000;
+export const TOAST_UNDO_MS = UNDO_TOAST_MS;
 /**
  * The server undo of an owner action (DECISIONS D1, L2, L77 F4/F5 (2)): "Approved · Undo" for 3 s. Day board actions
  * and the v1.6 Approved / Reopened / Cancelled toasts (tasks2 `undoToast`) use it; nothing else does.
  */
-export const DAY_UNDO_MS = 3000;
+export const DAY_UNDO_MS = UNDO_TOAST_MS;
 
 /** Options a caller may pass with a toast line. */
 export interface SayOpts {

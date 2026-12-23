@@ -31,7 +31,8 @@ export async function registerVoiceNote(rec: Recording, chat: string, target?: D
   let made: ChatFile;
   try {
     const base = { name, size: file.size, mime, local_ref: ref, duration_s: voiceSeconds(rec.ms), browser_id: browserId(), voice_note: true };
-    const cfg = target ? await loadConfig("owner") : null;
+    // GET {P} unreachable right now: send as v1.7 (kept here) rather than fail the note.
+    const cfg = target ? await loadConfig("owner").catch(() => null) : null;
     if (target && cfg?.drive) {
       const reg = await registerDriveFile("owner", { ...base, target });
       made = reg.file;

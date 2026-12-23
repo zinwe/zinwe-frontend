@@ -350,6 +350,54 @@
   cursor: not-allowed;
 }
 
+/* The two-row menu (boards mc-1, t-driveadd): about 285 px, a 15 px semibold title over a 13 px hint, 8 px apart. */
+.cf-amenu.cf-amenu--two {
+  width: 285px;
+  max-width: calc(100vw - 24px);
+  gap: 8px;
+  padding: 8px;
+}
+.cf-amenu.cf-amenu--two > button.cf-amenu__drive {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 10px 10px 8px;
+  white-space: normal;
+}
+.cf-amenu.cf-amenu--two .cf-amenu__two {
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--z-ink, #171717);
+}
+.cf-amenu.cf-amenu--two .cf-amenu__two small {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.cf-amenu.cf-amenu--two .cf-amenu__off {
+  max-width: none;
+  margin: 0;
+}
+/* Room below the button (the task sheet's "Add files"): the menu opens below it, as drawn, not over the fields above. */
+.cf-amenu.cf-amenu--down {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+/* Member task rows (board MemberTasks): the Drive badge after the files text. */
+.mb-task__drive {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+/* The picker's search box draws one ring (its own border), never a second one on the input inside. */
+.dp .dp-search input:focus,
+.dp .dp-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* A tray tile picked from Drive. */
 .cf-tile__drive {
   position: absolute;
@@ -442,4 +490,25 @@
 /* Board c-2: over the chat composer the picker sits by the paperclip, leaving the typed "/drive …" in view. */
 .cf-dhost > .dp:not(.dp--sheet):not(.dp--inline) {
   left: clamp(0px, calc(100% - 430px), 96px);
+}
+
+/* Owner card: the Drive upload stopped; Try again resumes it from this browser's copy. */
+.cf-wrap .fs-retry {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--z-accent-ink, #b4530a);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cf-wrap .fs-retry:focus-visible {
+  outline: 2px solid var(--z-accent, #f26b0f);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

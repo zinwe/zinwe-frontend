@@ -12,17 +12,20 @@ import { OWN_COPY, ownRows, type OwnRow } from "./ownTasksModel";
 export function OwnTasks({ dir, now, match }: { dir: Directory; now: number; match: (who: string, title: string) => boolean }): ReactElement {
   const [rows, setRows] = useState<OwnRow[] | null>(null);
   const [state, setState] = useState<"ok" | "unsupported" | "error">("ok");
+  const [more, setMore] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
     listOwnTasks(ctrl.signal)
-      .then((list) => {
-        setRows(ownRows(list));
+      .then((page) => {
+        setRows(ownRows(page.tasks));
+        setMore(page.more);
         setState("ok");
       })
       .catch((e: unknown) => {
         if (ctrl.signal.aborted) return;
         setRows([]);
-        setState(e instanceof ApiError && (e.status === 400 || e.status === 404) ? "unsupported" : "error");
+        const status = e instanceof ApiError ? e.status : Number((e as { status?: unknown } | null)?.status);
+        setState(status === 400 || status === 404 ? "unsupported" : "error");
       });
     return () => ctrl.abort();
   }, []);
@@ -50,7 +53,7 @@ export function OwnTasks({ dir, now, match }: { dir: Directory; now: number; mat
       </p>
       {shown.map((r) => {
         const p = r.memberId != null ? personIn(dir, `m${r.memberId}`) : null;
-        const due = r.dueAt ? dueOf({ dueAt: Date.parse(r.dueAt), anyTime: false, status: r.done ? "approved" : "sent" }, now) : null;
+        const due = r.dueAt !== null ? dueOf({ dueAt: r.dueAt, anyTime: r.anyTime, status: r.done ? "approved" : "sent" }, now) : null;
         return (
           <div key={r.id} className="tv-grid zt-own__row" data-done={r.done ? "true" : "false"}>
             <span>
@@ -62,6 +65,7 @@ export function OwnTasks({ dir, now, match }: { dir: Directory; now: number; mat
           </div>
         );
       })}
+      {more ? <p className="tf-hint zt-own__more">{OWN_COPY.more}</p> : null}
     </div>
   );
 }

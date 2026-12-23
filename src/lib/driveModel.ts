@@ -240,6 +240,13 @@ export function fileStateLine(file: Pick<ChatFile, "store" | "drive_state" | "op
       return ctx.mine || file.opens !== "holder_online" ? line("upload", "Uploading to Drive", null, null) : pcLine();
     }
     case "off": {
+      // Drive isn't reachable now. When the sender's PC or browser still keeps its copy (`opens: holder_online`),
+      // the file still opens from there: say so and keep Download (z_chat/files.py `opens`).
+      if (file.opens === "holder_online") {
+        const pc = pcLine();
+        return { ...pc, sub: "Not on Google Drive now: Drive isn’t connected." };
+      }
+      if (file.opens === "anywhere") return line("drive", "On Drive · opens anywhere");
       const company = ctx.company || "the company";
       const sub = `This file is in ${company}’s Google Drive, which isn’t connected now.${ctx.member && ctx.ownerName ? ` ${ctx.ownerName} can connect it again.` : ""}`;
       return line("warn", "Drive isn’t connected", sub, null, true);
@@ -258,7 +265,8 @@ export function fileStateLine(file: Pick<ChatFile, "store" | "drive_state" | "op
 /** The task panel row's tail: "Opens anywhere" / "Opens while Priya's PC is on" (board t-drive). */
 export function taskOpensText(file: Pick<ChatFile, "drive_state" | "opens" | "store">, sender: string, mine: boolean): string | null {
   if (file.drive_state === "ready" || file.opens === "anywhere") return "Opens anywhere";
-  if (file.drive_state === "off") return "Drive isn’t connected";
+  // Drive off but the sender's copy still opens (`holder_online`): the PC line, not "Drive isn't connected".
+  if (file.drive_state === "off" && file.opens !== "holder_online") return "Drive isn’t connected";
   if (file.opens === "holder_online") return `Opens while ${mine ? "your" : `${sender || "their"}’s`} PC is on`;
   return null;
 }
@@ -324,12 +332,16 @@ export function driveJobFor(type: string, data: unknown, me: string): string | n
 
 // ---- /drive and the picker (§3.8) ----
 
-/** `/drive lumen` → "lumen"; `/dr` → "" (still typing the word); anything else → null. */
+/**
+ * `/drive lumen` → "lumen"; `/dr` or a bare `/` → "" (still typing the word: the menu offers /drive, board c-2);
+ * anything else → null.
+ */
 export function parseDriveCommand(text: string): string | null {
   const m = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(text);
   if (!m) return null;
   const word = m[1].toLowerCase();
-  if (!word || !"drive".startsWith(word)) return null;
+  if (!"drive".startsWith(word)) return null;
+  if (!word && m[2] !== undefined) return null;
   if (m[2] !== undefined && word !== "drive") return null;
   return (m[2] ?? "").replace(/\n[\s\S]*$/, "").trim();
 }

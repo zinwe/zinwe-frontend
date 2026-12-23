@@ -42,20 +42,28 @@ export function stampUndo(t: TeamTaskJson, at: number): TeamTaskJson {
  * `results` is not the task API: it throws a 404 so the caller falls back. A cursor that repeats ends the walk.
  */
 export async function walkAssigned(request: PageRequest, now: () => number = Date.now, maxPages: number = MAX_PAGES): Promise<TeamTaskJson[]> {
+  return (await walkPages(request, { scope: "assigned", status: "all", order: "updated", limit: "300" }, now, maxPages)).tasks;
+}
+
+/**
+ * Every page of one GET /api/tasks/ query, following `next_cursor`. `more` = the walk stopped at `maxPages` with a
+ * cursor still to go (the list shown is cut: say so). A 200 without `results` throws a 404 (not the task API).
+ */
+export async function walkPages(request: PageRequest, base: Record<string, string>, now: () => number = Date.now, maxPages: number = MAX_PAGES): Promise<{ tasks: TeamTaskJson[]; more: boolean }> {
   const out: TeamTaskJson[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < maxPages; page += 1) {
-    const query: Record<string, string> = { scope: "assigned", status: "all", order: "updated", limit: "300" };
+    const query: Record<string, string> = { ...base };
     if (cursor) query.cursor = cursor;
     const body: PageJson = await request(query);
     if (!body || !Array.isArray(body.results)) throw Object.assign(new Error("not the task API"), { status: 404 });
     const at = now();
     out.push(...body.results.map((t) => stampUndo(t, at)));
     const next: string | null = body.next_cursor ?? null;
-    if (!next || next === cursor) break;
+    if (!next || next === cursor) return { tasks: out, more: false };
     cursor = next;
   }
-  return out;
+  return { tasks: out, more: cursor !== null };
 }
 
 /** The day board's answer, or null = this backend has no day board (no results, or tasks that carry no `board`). */
