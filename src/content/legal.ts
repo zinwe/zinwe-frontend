@@ -155,6 +155,25 @@ const PRIVACY: LegalDoc = {
       ],
     },
     {
+      // v1.8 LEGAL-01 (spec v18 ST1): REVIEW PENDING (LG1/LG7). Lawyer review before it goes live with R4; the
+      // version and "last updated" date are set at release (LEGAL-06), not here.
+      heading: "Google Drive",
+      blocks: [
+        "If your company connects Google Drive, this is what Zinwe can and cannot see there.",
+        {
+          list: [
+            "Connecting Google Drive is the owner's choice, and it can be disconnected at any time on the Storage page. Zinwe asks Google for two things only: the email address of the Google account you connect, so you can see which account it is, and access to the files Zinwe itself saves in your Drive and the files you pick. Zinwe cannot see or list anything else in your Drive.",
+            "Files your team sends are saved in a folder named \"Zinwe\" in the company's Google Drive. They are the company's files, in the company's account. Zinwe keeps a record of each file (name, size, who sent it and where) so it can be found and opened. Zinwe's servers do not keep the file.",
+            "A file sent to Drive stays in the company's Drive after someone stops sharing it in Zinwe. \"Stop sharing\" closes it in Zinwe. Deleting it from Drive is a separate step that only the owner can take.",
+            "Files first shared in a direct chat between two team members, or on a private task, are never sent to Drive. They stay on the sender's PC, and the owner cannot open them.",
+            "When someone opens a Drive file in Zinwe, it passes through Zinwe's servers in memory only and is never saved there. Zinwe never shares a Drive file with another Google account and never makes a public link.",
+            "After you disconnect, the files stay in your Drive. Zinwe can no longer open them, and new files stay on each sender's PC. Zinwe's staff screens never show file names, the Google account or what is in your Drive.",
+          ],
+        },
+        "Zinwe's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Google data is used only to store and open your company's files: no advertising, no sale, no AI training, and no reading by Zinwe's staff.",
+      ],
+    },
+    {
       heading: "Children, International Transfers & Changes",
       blocks: [
         "Zinwe is a business product. We don't knowingly collect personal data from anyone under 18 through account registration, and the Service isn't meant to monitor individuals under 18 outside a lawful employment relationship.",

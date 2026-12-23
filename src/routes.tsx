@@ -60,6 +60,9 @@ const PoliciesPage = lazyPage(() => import("./dashboard/pages/PoliciesPage"));
 // v1.3 dashboard (Prototype v2.2): Tasks board and the Rules page.
 const TasksPage = lazyPage(() => import("./dashboard/pages/TasksPage"));
 const RulesPage = lazyPage(() => import("./dashboard/pages/RulesPage"));
+// v1.8 (FILE-01/02/03): the owner's Storage page, the connect finish screen and the Drive + upload rules page.
+const StoragePage = lazyPage(() => import("./dashboard/storage/StoragePage"));
+const DrivePage = lazyPage(() => import("./dashboard/storage/DrivePage"));
 // F9 (v1.7, TASK-06 / HOME-01): the member web — its own sign-in and token, never the owner's.
 const MemberSignInPage = lazyPage(() => import("./member/pages/MemberSignInPage"));
 const MemberLayout = lazyPage(() => import("./member/MemberLayout"));
@@ -175,6 +178,8 @@ export function AppRoutes(): ReactElement {
               <Route path="chat/:member" element={<TeamChatPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="rules" element={<RulesPage />} />
+              <Route path="storage" element={<StoragePage />} />
+              <Route path="storage/drive" element={<DrivePage />} />
               <Route path="team/chat" element={<Navigate to="/app/chat" replace />} />
               {/* Upgrades happen on the plan page; old links (emails, announcements) keep working. */}
               <Route path="upgrade" element={<ToPlanPage />} />

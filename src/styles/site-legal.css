@@ -118,6 +118,20 @@
 .zl-pol li::marker {
   color: var(--zs-orange-text);
 }
+/* v1.8 LEGAL-01: a titled part inside a summary (Privacy → Google Drive, board SiteLegal). */
+.zl-part {
+  margin: 8px 0 0;
+  font-size: 19px;
+  letter-spacing: -0.2px;
+  line-height: 26px;
+  font-weight: 700;
+}
+.zl-part__lede {
+  margin: 0;
+  color: #4a4a4a;
+  font-size: 15px;
+  line-height: 24px;
+}
 .zl-meta {
   margin: 0;
   font-size: 13px;

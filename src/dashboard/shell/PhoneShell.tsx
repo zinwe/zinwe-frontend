@@ -31,6 +31,7 @@ export function PhoneShell({
   name,
   company,
   onLogout,
+  storage = false,
 }: {
   active: NavKey;
   title?: string;
@@ -42,6 +43,8 @@ export function PhoneShell({
   name: string;
   company: string;
   onLogout: () => void;
+  /** v1.8: the Storage page exists on this backend (More lists it above Reports). */
+  storage?: boolean;
 }): ReactElement {
   const [sheet, setSheet] = useState<SheetKind>("");
   const opener = useRef<HTMLElement | null>(null);
@@ -198,6 +201,7 @@ export function PhoneShell({
                 {row(active === "data", "Data safety", "/app/data", "data")}
                 {row(active === "apps", "Apps & remote", "/app/remote", "apps")}
                 <span className="zn-sdiv" aria-hidden="true" />
+                {storage ? row(active === "storage", "Storage", "/app/storage", "storage") : null}
                 {row(active === "reports", "Reports", "/app/reports", "reports")}
                 {row(active === "rules", "Rules", "/app/rules", "rules")}
                 {row(active === "settings", "Settings", "/app/settings", "settings")}

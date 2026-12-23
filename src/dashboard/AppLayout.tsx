@@ -36,6 +36,7 @@ import { useTeamTasks } from "./tasks2/useTeamTasks";
 import { useBellFeed } from "./shell/bellFeed";
 import { DashNav } from "./shell/DashNav";
 import { PhoneShell } from "./shell/PhoneShell";
+import { useDriveStatus } from "./storage/driveStore";
 import { activeFor, ShellContext, type ShellState } from "./shell/shellContext";
 import { Busy } from "./ui/States";
 import { ZIcon } from "./ui/ZIcon";
@@ -149,6 +150,9 @@ export default function AppLayout(): ReactElement {
   const user = account?.user ?? null;
   // v1.5 round 2: files this browser shares are served to the relay while the dashboard is open.
   useRelayServe(user?.id ?? null);
+  // v1.8 FILE-03: one GET /api/drive/ per owner; an old backend (404) keeps the Storage item hidden.
+  const drive = useDriveStatus(user?.id ?? null);
+  const hasStorage = drive.status !== null && drive.status !== undefined;
   const companyName = account?.company?.name || user?.email || " ";
   const step = account?.onboarding.step;
   const inReview = step === "payment_review";
@@ -444,6 +448,7 @@ export default function AppLayout(): ReactElement {
           name={displayName}
           company={companyName}
           onLogout={onLogout}
+          storage={hasStorage}
         />
         <div className="zn-navcol">
           <DashNav
@@ -463,6 +468,7 @@ export default function AppLayout(): ReactElement {
             onFeedback={() => setFeedbackOpen("feedback")}
             onReportIssue={() => setFeedbackOpen("issue")}
             unfoldAll={touring}
+            storage={hasStorage}
           />
         </div>
 

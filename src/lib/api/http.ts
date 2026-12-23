@@ -9,10 +9,10 @@
  * which sends "Authorization: Token <token>" and throws ApiError instead.
  */
 import { clearToken, getToken } from "../session";
-import { ApiError, ERROR_COPY, toMessages, type ApiErrorKind } from "./errors";
+import { ApiError, ERROR_COPY, errorCode, errorDetail, toMessages, type ApiErrorKind } from "./errors";
 
 // The error type lives in errors.ts (node-testable); re-exported so every caller keeps importing it from here.
-export { ApiError, ERROR_COPY, toMessages, type ApiErrorKind };
+export { ApiError, ERROR_COPY, errorCode, errorDetail, toMessages, type ApiErrorKind };
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
@@ -241,7 +241,7 @@ export async function authedRequest<T>(path: string, options: RequestOptions = {
       }
     }
     const first = Object.values(fieldErrors)[0]?.[0];
-    throw new ApiError(kind, response.status, first ?? ERROR_COPY.validation, fieldErrors);
+    throw new ApiError(kind, response.status, first ?? ERROR_COPY.validation, fieldErrors, null, parsed);
   }
   if (kind === "rate_limited") {
     const retryAfter = retryAfterOf(response, parsed);
@@ -251,7 +251,10 @@ export async function authedRequest<T>(path: string, options: RequestOptions = {
   // for a feature the plan doesn't include ("Blocking USB drives is on the Startups plan. …").
   const planFeature = kind === "forbidden" && bodyString(parsed, "code") === "plan_feature";
   const detail = kind === "conflict" || planFeature ? bodyString(parsed, "detail") : undefined;
-  throw new ApiError(kind, response.status, detail ?? ERROR_COPY[kind], {}, null, kind === "conflict" ? parsed : null);
+  // v1.8: the parsed body rides along on every refusal (4xx, and 503 `drive_off` / `drive_unreachable`), so a caller
+  // can read a `code` (`not_your_pending`, …) with `errorCode()`. A crash (other 5xx) carries none. Message unchanged.
+  const refusal = response.status < 500 || response.status === 503;
+  throw new ApiError(kind, response.status, detail ?? ERROR_COPY[kind], {}, null, refusal ? parsed : null);
 }
 
 /**

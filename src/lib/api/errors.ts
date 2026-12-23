@@ -43,6 +43,20 @@ export class ApiError extends Error {
   }
 }
 
+/** The `code` of a refusal body (`{"code", "detail"}`, core §3.13), or "" when there is none. */
+export function errorCode(error: unknown): string {
+  if (!(error instanceof ApiError) || !error.body || typeof error.body !== "object" || Array.isArray(error.body)) return "";
+  const code = (error.body as Record<string, unknown>).code;
+  return typeof code === "string" ? code : "";
+}
+
+/** The `detail` sentence of a refusal body, or "" (403/503 messages are generic otherwise). */
+export function errorDetail(error: unknown): string {
+  if (!(error instanceof ApiError) || !error.body || typeof error.body !== "object" || Array.isArray(error.body)) return "";
+  const detail = (error.body as Record<string, unknown>).detail;
+  return typeof detail === "string" ? detail : "";
+}
+
 export const ERROR_COPY: Record<ApiErrorKind, string> = {
   unauthorized: "Your session has ended. Please log in again.",
   forbidden: "Your account isn't allowed to do that.",

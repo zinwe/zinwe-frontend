@@ -81,6 +81,7 @@ export type NavKey =
   | "apps"
   | "chat"
   | "tasks"
+  | "storage"
   | "reports"
   | "rules"
   | "settings"
@@ -98,6 +99,7 @@ export function activeFor(pathname: string): NavKey {
   if (starts("/app/remote")) return "apps";
   if (starts("/app/chat")) return "chat";
   if (starts("/app/tasks")) return "tasks";
+  if (starts("/app/storage")) return "storage";
   if (starts("/app/reports")) return "reports";
   if (starts("/app/rules") || starts("/app/setup")) return "rules";
   if (starts("/app/settings") || starts("/app/invoice")) return "settings";
@@ -114,6 +116,7 @@ export const NAV_TITLE: Record<NavKey, string> = {
   apps: "Apps & remote",
   chat: "Chat",
   tasks: "Tasks",
+  storage: "Storage",
   reports: "Reports",
   rules: "Rules",
   settings: "Settings",

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { reloadOnceForFreshCode } from "./lib/lazyPage";
 import { clearPrerender } from "./lib/prerender";
+import { stripDriveReturn } from "./lib/driveModel";
 import "./styles/site.css";
 import "./styles/app.css";
 import "./styles/zin.css";
@@ -14,6 +15,10 @@ window.addEventListener("vite:preloadError", (event) => {
 });
 
 clearPrerender(); // undo server pre-rendered head tags (/blog pages) before the app takes over
+
+// v1.8 (spec v18 §3.3): back from Google, the one-time `pending` id leaves the address bar BEFORE the router, the
+// analytics tracker or PostHog can read it; it waits in this tab's sessionStorage for the owner's tap on Connect.
+stripDriveReturn(window);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

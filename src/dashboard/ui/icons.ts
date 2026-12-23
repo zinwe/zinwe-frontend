@@ -53,6 +53,21 @@ export const ICON = {
   feedback: "M4 4h16v12H9l-5 4zM8 9h8M8 12h5",
   upgrade: "M12 20V5M6 11l6-6 6 6",
   issue: "M5 21V4M5 4h11l-2 4 2 4H5",
+  // v1.8 Storage + Google Drive (boards DashStorage, DashStorageDrive, DashDriveConnect)
+  storage: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  cloud: "M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5z",
+  cloudUp: "M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5zM12 16v-6M9.5 12.5 12 10l2.5 2.5",
+  cloudOff: "M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5zM4 4l16 16",
+  stop: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM6 6l12 12",
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  eyeOff: "M3 3l18 18M10.6 6.2A9.7 9.7 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.3 7.7C3.6 9.5 2 12 2 12s3.5 6 10 6c1.5 0 2.8-.3 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5h.01",
+  video: "M4 6h12v12H4zM16 10l4-2.5v9L16 14",
+  audio: "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  zip: "M6 3h12v18H6zM12 3v2M12 7v2M12 11v2M11 15h2v3h-2z",
+  share: "M4 12v7h16v-7M12 15V4M8 8l4-4 4 4",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+  doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6",
 } as const;
 
 export type IconName = keyof typeof ICON;

@@ -70,9 +70,11 @@ export interface DashNavProps {
   onReportIssue?: () => void;
   /** Show every group open whatever was folded (the tour points at rows inside them). */
   unfoldAll?: boolean;
+  /** v1.8 FILE-03: this backend has the Storage page (GET /api/drive/ answers); old backends keep the item hidden. */
+  storage?: boolean;
 }
 
-function navRows(alerts: number, unread: number, tasksWaiting: number): Row[] {
+function navRows(alerts: number, unread: number, tasksWaiting: number, storage = false): Row[] {
   const rows: Row[] = [
     { key: "overview", label: "Overview", to: "/app", icon: "overview", tour: "overview" },
     { key: "alerts", label: "Alerts", to: "/app/alerts", icon: "alerts", badge: alerts, tone: "red", tour: "alerts" },
@@ -85,6 +87,8 @@ function navRows(alerts: number, unread: number, tasksWaiting: number): Row[] {
     { key: "apps", label: "Apps & remote tools", to: "/app/remote", sub: true, module: "remote_access" },
     { key: "chat", label: "Chat", to: "/app/chat", icon: "chat", badge: unread, tone: "dark", module: "team_chat", tour: "chat" },
     { key: "tasks", label: "Tasks", to: "/app/tasks", icon: "tasks", badge: tasksWaiting, tone: "soft" },
+    // v1.8 (L69(g)): Storage sits between Tasks and Reports (Notes joins it there in v1.9); owner only, as the shell is.
+    ...(storage ? [{ key: "storage" as const, label: "Storage", to: "/app/storage", icon: "storage" as const }] : []),
     { key: "reports", label: "Reports", to: "/app/reports", icon: "reports" },
     { key: "rules", label: "Rules", to: "/app/rules", icon: "rules" },
   ];
@@ -120,6 +124,7 @@ export function DashNav({
   onFeedback,
   onReportIssue,
   unfoldAll = false,
+  storage = false,
 }: DashNavProps): ReactElement {
   const group = GROUP[active] ?? active;
   const [folded, setFolded] = useState<ReadonlySet<GroupKey>>(readFolded);
@@ -192,7 +197,7 @@ export function DashNav({
     <nav className="zn-nav" aria-label="Dashboard">
       <Brand to="/app" ariaLabel="Zinwe, go to Overview" height={26} className="zn-brand" zingle="dashboard" />
       <div className="zn-items">
-        {groupRows(navRows(alerts, unread, tasksWaiting)).map(({ head: r, subs }) => {
+        {groupRows(navRows(alerts, unread, tasksWaiting, storage)).map(({ head: r, subs }) => {
           if (!r.parent) return renderRow(r);
           const key = r.key as GroupKey;
           const isFolded = !unfoldAll && folded.has(key);

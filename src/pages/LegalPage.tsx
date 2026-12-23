@@ -88,6 +88,19 @@ export default function LegalPage(): ReactElement {
                   <li key={pt}>{pt}</li>
                 ))}
               </ul>
+              {p.part ? (
+                <>
+                  <h3 id={`${p.part.id}-h`} className="zl-part">
+                    {p.part.heading}
+                  </h3>
+                  <p className="zl-part__lede">{p.part.lede}</p>
+                  <ul aria-labelledby={`${p.part.id}-h`}>
+                    {p.part.points.map((pt) => (
+                      <li key={pt}>{pt}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
               {p.updated ? <span className="zl-meta">{p.updated}</span> : null}
               <Link className="zs-link zl-fulllink" to={`/legal/${p.slug}`}>
                 {p.full}
