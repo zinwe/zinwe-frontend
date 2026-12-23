@@ -18,6 +18,7 @@ import {
   askTip,
   chatList,
   chatUnread,
+  convPreview,
   deviceName,
   dueTodayCount,
   firstName,
@@ -305,7 +306,7 @@ export default function MemberHomePage(): ReactElement {
                     <Avatar name={c.name} />
                     <span className="mb-chatrow__txt">
                       <b>{c.name}</b>
-                      <span>{c.last ? (c.kind === "group" && c.last.by ? `${firstName(c.last.by)}: ${c.last.text}` : c.last.text) : ""}</span>
+                      <span>{convPreview(c).text}</span>
                     </span>
                     <span className="mb-count">{c.unread}</span>
                   </Link>

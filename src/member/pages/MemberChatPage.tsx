@@ -33,7 +33,8 @@ import { VoicePlayer } from "../../dashboard/chat/VoicePlayer";
 import { useLiveRefresh, useReconnecting, useTypingLine, useTypingSender } from "../../dashboard/live/hub";
 import { useMember } from "../memberContext";
 import { CHAT_COPY, THREAD_POLL_MS, newestFromOthers, readDue, threadMissingText, threadRoom, threadTopic } from "../liveRules";
-import { DIRECT_PRIVATE, type ConversationJSON, adminText, adminUnread, chatList, chatTime, chatUnread, firstName, seenWord } from "../model";
+import { DIRECT_PRIVATE, type ConversationJSON, adminText, adminUnread, chatList, chatTime, chatUnread, convPreview, seenWord } from "../model";
+import { adminRoom, groupRoom } from "../../dashboard/live/topics";
 import {
   WAITING,
   chatKey,
@@ -53,6 +54,16 @@ import { useMemberChats } from "../useMemberData";
 import { useNow } from "../useNow";
 
 const ticket = (id: string) => memberFileTicket(id);
+
+/** A chat row's last line, or a green "typing…" while someone types in that chat (board MemberChat). */
+function ConvLast({ room, text }: { room: string; text: string }): ReactElement {
+  const typing = useTypingLine(room) !== "";
+  return (
+    <span className="mb-convo__last" data-typing={typing ? "true" : "false"}>
+      {typing ? "typing…" : text}
+    </span>
+  );
+}
 
 /** The owner chat always takes a reply; a group or direct chat unless it is read-only for this member. */
 function canPostIn(sel: string | null, conv: ConversationJSON | null): boolean {
@@ -281,7 +292,7 @@ export default function MemberChatPage(): ReactElement {
                       <b>{owner}</b>
                       <small>{lastOwner ? chatTime(lastOwner.created_at, now) : ""}</small>
                     </span>
-                    <span className="mb-convo__last">{ownerPreview}</span>
+                    <ConvLast room={adminRoom(me.member.id)} text={ownerPreview} />
                   </span>
                   {adminUnread(chats.admin) > 0 ? <span className="mb-count">{adminUnread(chats.admin)}</span> : null}
                 </button>
@@ -295,7 +306,7 @@ export default function MemberChatPage(): ReactElement {
                         <b>{c.name}</b>
                         <small>{chatTime(c.last_message_at, now)}</small>
                       </span>
-                      <span className="mb-convo__last">{c.last ? (c.kind === "group" && c.last.by ? `${firstName(c.last.by)}: ${c.last.text}` : c.last.text) : ""}</span>
+                      <ConvLast room={groupRoom(c.id)} text={convPreview(c).text} />
                     </span>
                     {c.unread > 0 ? <span className="mb-count">{c.unread}</span> : null}
                   </button>
@@ -318,9 +329,14 @@ export default function MemberChatPage(): ReactElement {
                 </span>
               </header>
               {reconnecting ? (
-                <p className="mb-conn" role="status">
-                  {CHAT_COPY.reconnecting}
-                </p>
+                <div className="mb-conn" role="status">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0M12 19.5h.01" />
+                  </svg>
+                  <span>
+                    <b>{CHAT_COPY.reconnectingHead}</b> {CHAT_COPY.reconnectingBody}
+                  </span>
+                </div>
               ) : null}
               {conv?.kind === "direct" ? <p className="mb-private">{DIRECT_PRIVATE}</p> : null}
               <div className="mb-thread__lines" aria-live="polite">

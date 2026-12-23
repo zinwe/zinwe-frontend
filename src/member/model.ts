@@ -711,7 +711,8 @@ export interface ConversationJSON {
   kind: "group" | "direct";
   name: string;
   unread: number;
-  last: { text: string; by: string; at: string | null } | null;
+  /** `by_kind` (additive, L86 L-1): "you" = this member wrote it, "owner", "member", "system". */
+  last: { text: string; by: string; by_kind?: string; at: string | null } | null;
   last_message_at: string | null;
   members?: Array<{ member_id: number; name: string }>;
   read_only?: boolean;
@@ -767,6 +768,20 @@ export function seenWord(kind: "admin" | "direct" | "group", seenCount: number):
 /** The chat list: the owner chat first, then groups and directs, newest first. */
 export function chatList(convs: readonly ConversationJSON[]): ConversationJSON[] {
   return [...convs].sort((a, b) => ms(b.last_message_at) - ms(a.last_message_at) || b.id - a.id);
+}
+
+/**
+ * A chat row's last line (board MemberChat): "typing…" while someone types there, "You: …" for the member's own line
+ * (`by_kind` "you", any chat), "Fatima: …" for someone else in a group, the bare text in a private chat. Without
+ * `by_kind` (an older backend) a group line keeps its writer's first name, as before.
+ */
+export function convPreview(c: Pick<ConversationJSON, "kind" | "last">, typing = false): { text: string; typing: boolean } {
+  if (typing) return { text: "typing…", typing: true };
+  const last = c.last;
+  if (!last) return { text: "", typing: false };
+  if (last.by_kind === "you") return { text: `You: ${last.text}`, typing: false };
+  if (c.kind === "group" && last.by && last.by_kind !== "system") return { text: `${firstName(last.by)}: ${last.text}`, typing: false };
+  return { text: last.text, typing: false };
 }
 
 export const DIRECT_PRIVATE = "Private chat. Your company owner cannot read it.";

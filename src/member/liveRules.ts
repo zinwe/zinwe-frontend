@@ -50,7 +50,9 @@ export const CHAT_COPY = {
   notOnWeb: "Chat isn't on the web yet. Use the Zinwe app on your PC.",
   /** The routes exist, but this chat answers 404: it was removed, or this member left it. */
   gone: "This chat isn't available any more.",
-  reconnecting: "Reconnecting… You can keep chatting. New messages show as soon as the connection is back.",
+  /** Board MemberChat `.mc-conn`: the bold word, then the sentence. */
+  reconnectingHead: "Reconnecting…",
+  reconnectingBody: "New messages show as soon as the connection is back.",
 } as const;
 
 /** The thread's error line for a 404: the old-backend sentence only when the chat routes themselves are missing. */

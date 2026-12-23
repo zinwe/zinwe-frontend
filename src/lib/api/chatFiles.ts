@@ -262,8 +262,8 @@ export async function pickSaveTarget(name: string): Promise<SaveHandle | null> {
  * The relay's answer for a get ticket, checked: 503 → SenderOffline (or the relay's own "busy" sentence), 410 →
  * ApiError(410), any other failure → ApiError. Resolves only with a 2xx that has a body.
  */
-async function relayAnswer(url: string, signal?: AbortSignal): Promise<Response & { body: ReadableStream<Uint8Array> }> {
-  const response = await fetch(url, { credentials: "omit", cache: "no-store", signal });
+async function relayAnswer(url: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response & { body: ReadableStream<Uint8Array> }> {
+  const response = await fetch(url, { credentials: "omit", cache: "no-store", signal, ...(headers ? { headers } : {}) });
   if (response.status === 503) {
     // "The relay is busy. Try again in a minute." is said as it is; anything else = the sender's device is away.
     const detail = detailOf(await readBody(response));
@@ -274,30 +274,52 @@ async function relayAnswer(url: string, signal?: AbortSignal): Promise<Response 
   return response as Response & { body: ReadableStream<Uint8Array> };
 }
 
-/** Files up to this size are fetched inside the page (fetchRelayBlob); bigger ones go to the browser's own download. */
-export const IN_PAGE_MAX_BYTES = 200 * 1024 * 1024;
+/**
+ * The only types a file is ever shown as inside this app's own origin (a blob: URL in a tab): the relay's inline list
+ * (z_chat.files INLINE_TYPES: images, video, PDF). Never HTML, SVG, XML or script, whatever the sender declared:
+ * `file.mime` is the sender's free text, and a same-origin blob: page could read this tab's sign-in.
+ */
+export const SAFE_INLINE_TYPES: ReadonlySet<string> = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/bmp",
+  "image/avif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "application/pdf",
+]);
+
+/** `type` when it is on SAFE_INLINE_TYPES (parameters dropped, any case), else application/octet-stream. */
+export function safeInlineType(type: string | null | undefined): string {
+  const t = (type ?? "").split(";")[0].trim().toLowerCase();
+  return SAFE_INLINE_TYPES.has(t) ? t : "application/octet-stream";
+}
+
+/** The same bytes with a type from safeInlineType (a new Blob only when the type has to change). */
+export function safeInlineBlob(blob: Blob): Blob {
+  const t = safeInlineType(blob.type);
+  return blob.type === t ? blob : new Blob([blob], { type: t });
+}
 
 /**
- * L86 (L-2): fetch a file through the relay inside the page, as a Blob, telling `onProgress` 0…1. The relay can say
- * "online" for up to 40 s after a holder went away and then answer 503 after its 20 s wait; a bare browser download
- * would fail in the download bar with nothing on the page, this throws SenderOffline so the row can say "Waiting…".
+ * L86 (L-2), wave 18: is the holder really there? The relay can say "online" for up to 40 s after a holder went away
+ * and only answers 503 after its 20 s wait, so a bare browser download (or a tab on inline_url) would fail outside the
+ * page. This asks for byte 0 only (`Range: bytes=0-0`, the relay answers 206 once the holder starts pushing) and drops
+ * the body; then the caller hands the real address to the browser, which streams it with its own progress, seeking
+ * and memory. Throws SenderOffline (503), ApiError(410) or ApiError like relayAnswer. An empty file has no byte 0:
+ * nothing to ask, the caller goes straight on.
  */
-export async function fetchRelayBlob(url: string, file: { size: number; mime?: string }, { onProgress, signal }: { onProgress?: (p: number) => void; signal?: AbortSignal } = {}): Promise<Blob> {
-  const response = await relayAnswer(url, signal);
-  const total = Number(response.headers.get("Content-Length")) || file.size;
-  const reader = response.body.getReader();
-  const parts: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      parts.push(value);
-      got += value.byteLength;
-      if (total > 0) onProgress?.(Math.min(1, got / total));
-    }
+export async function probeRelay(url: string, size: number, signal?: AbortSignal): Promise<void> {
+  if (size <= 0) return;
+  const response = await relayAnswer(url, signal, { Range: "bytes=0-0" });
+  try {
+    await response.body.cancel();
+  } catch {
+    // Already read or closed: nothing to drop.
   }
-  return new Blob(parts as BlobPart[], { type: file.mime || response.headers.get("Content-Type") || "application/octet-stream" });
 }
 
 /**

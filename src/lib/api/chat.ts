@@ -222,11 +222,13 @@ function listOf(raw: unknown): unknown[] {
 
 /**
  * `last.by` and a report's `message.by` are plain names (a member's, or the owner's first name). L86 (L-1): the newest
- * line's `last` may carry `by_kind` ("owner" | "member", additive); with it the owner's own line reads "You:". Without
- * it (an older backend) a plain name counts as a member's, as before.
+ * line's `last` may carry `by_kind` (additive; be-mchat `_last_by_kind`): `"you"` = the reader wrote it (on these owner
+ * routes: the owner's own line), `"owner"` = the company owner (what a member reads; taken the same way here),
+ * `"member"` = a member, `"system"` = a system line (`by` is ""). "you" / "owner" make the owner's line read "You:".
+ * Without it (an older backend) a plain name counts as a member's, as before.
  */
 export function authorOf(raw: unknown, byKind?: unknown): ChatAuthor | null {
-  if (typeof raw === "string") return raw ? { kind: byKind === "owner" ? "owner" : "member", member_id: null, name: raw } : null;
+  if (typeof raw === "string") return raw ? { kind: byKind === "you" || byKind === "owner" ? "owner" : "member", member_id: null, name: raw } : null;
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<ChatAuthor>;
   return { kind: r.kind === "member" ? "member" : "owner", member_id: typeof r.member_id === "number" ? r.member_id : null, name: String(r.name ?? "") };

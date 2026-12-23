@@ -1,6 +1,6 @@
 /**
  * L86 lane web-mchat (2.12 dev journeys M-1, L-1, L-2, L-3 + the avatar nit): member web on the live channel, the
- * owner's "You:" from `last.by_kind`, the owner-file lines in another browser, the in-page relay fetch.
+ * owner's "You:" from `last.by_kind`, the owner-file lines in another browser, the holder probe before a download.
  * Run: npm test (node --test; register.mjs reads `import.meta.env` as {} and resolves extensionless imports).
  */
 import "./support/register.mjs";
@@ -70,7 +70,7 @@ test("token tag: stable for one token, different for another, and never the toke
 
 // ---- L-1: Home → Recent chats writes "You:" for the owner's own group line ----
 
-test("L-1 last.by_kind: 'owner' makes the owner's own group line read 'You:'; without it, today's first name", () => {
+test("L-1 last.by_kind: 'you' (be-mchat) or 'owner' makes the owner's own group line read 'You:'; without it, today's first name", () => {
   const withKind = normaliseGroup({ id: 9, name: "QA212 Group", unread: 0, last: { text: "group line from the owner", by: "QA", by_kind: "owner", at: "2026-12-23T06:10:00Z" }, last_message_at: "2026-12-23T06:10:00Z" });
   assert.equal(withKind.last_message?.by?.kind, "owner");
   assert.equal(recentChats([], [withKind], [])[0].by, "You:");
@@ -82,6 +82,13 @@ test("L-1 last.by_kind: 'owner' makes the owner's own group line read 'You:'; wi
   assert.equal(authorOf("", "owner"), null, "a system line keeps no author");
   assert.deepEqual(authorOf({ kind: "member", member_id: 4, name: "Ravi" }, "owner"), { kind: "member", member_id: 4, name: "Ravi" }, "an object author is read as it is");
   assert.equal(prefixOf("group", authorOf("QA", "owner")), "You:");
+  // be-mchat (z_chat/services.py _last_by_kind) sends "you" for the reader's own line: on owner routes, the owner's.
+  const real = normaliseGroup({ id: 9, name: "QA212 Group", unread: 0, last: { text: "group line from the owner", by: "QA", by_kind: "you", at: "2026-12-23T06:10:00Z" } });
+  assert.equal(real.last_message?.by?.kind, "owner");
+  assert.equal(recentChats([], [real], [])[0].by, "You:");
+  const system = normaliseGroup({ id: 9, name: "G", unread: 0, last: { text: "Asha joined", by: "", by_kind: "system", at: "2026-12-23T06:10:00Z" } });
+  assert.equal(system.last_message?.by, null);
+  assert.equal(recentChats([], [system], [])[0].by, "", "a system line has no prefix");
 });
 
 // ---- L-2 / L-3: the owner's task file in another browser ----
@@ -106,7 +113,7 @@ test("L-2 the waiting state names the holder: the override, else 'Waiting for As
   assert.equal(dlView({ s: "idle" }, "Asha", OTHER_BROWSER.waiting).note, null, "the override only changes the waiting line");
 });
 
-// ---- L-2: the in-page relay fetch ----
+// ---- L-2: the holder probe (byte 0) before the browser gets the address ----
 
 type FetchFn = typeof fetch;
 async function withFetch<T>(fake: FetchFn, run: () => Promise<T>): Promise<T> {
@@ -119,30 +126,34 @@ async function withFetch<T>(fake: FetchFn, run: () => Promise<T>): Promise<T> {
   }
 }
 
-test("L-2 fetchRelayBlob: 200 gives the file (with progress); 503 = the holder is away; busy and 410 keep their words", async () => {
-  const { fetchRelayBlob, SenderOffline } = await import("../src/lib/api/chatFiles.ts");
-  const bytes = new TextEncoder().encode("QA212 test file");
-  const seen: number[] = [];
-  const blob = await withFetch(
-    (async () => new Response(bytes, { status: 200, headers: { "Content-Length": String(bytes.length) } })) as FetchFn,
-    () => fetchRelayBlob("https://relay.example/get/f1?t=x", { size: bytes.length, mime: "text/plain" }, { onProgress: (p) => seen.push(p) }),
+test("L-2 probeRelay: asks for byte 0 only; 206 = the holder is there; 503 = away; busy and 410 keep their words", async () => {
+  const { probeRelay, SenderOffline } = await import("../src/lib/api/chatFiles.ts");
+  const asked: Array<string | null> = [];
+  await withFetch(
+    (async (_u: string, init?: RequestInit) => {
+      asked.push(new Headers(init?.headers).get("Range"));
+      return new Response(new Uint8Array([81]), { status: 206, headers: { "Content-Range": "bytes 0-0/21", "Content-Length": "1" } });
+    }) as FetchFn,
+    () => probeRelay("https://relay.example/get/f1?t=x", 21),
   );
-  assert.equal(await blob.text(), "QA212 test file");
-  assert.equal(blob.type, "text/plain");
-  assert.equal(seen.at(-1), 1);
+  assert.deepEqual(asked, ["bytes=0-0"]);
 
   await assert.rejects(
-    withFetch((async () => new Response(JSON.stringify({ detail: "Asha's PC is off." }), { status: 503 })) as FetchFn, () => fetchRelayBlob("https://relay.example/get/f1", { size: 3 })),
+    withFetch((async () => new Response(JSON.stringify({ detail: "Asha's PC is off." }), { status: 503 })) as FetchFn, () => probeRelay("https://relay.example/get/f1", 3)),
     (e: unknown) => e instanceof SenderOffline,
   );
   await assert.rejects(
-    withFetch((async () => new Response(JSON.stringify({ detail: "The relay is busy. Try again in a minute." }), { status: 503 })) as FetchFn, () => fetchRelayBlob("https://relay.example/get/f1", { size: 3 })),
+    withFetch((async () => new Response(JSON.stringify({ detail: "The relay is busy. Try again in a minute." }), { status: 503 })) as FetchFn, () => probeRelay("https://relay.example/get/f1", 3)),
     (e: unknown) => e instanceof Error && !(e instanceof SenderOffline) && /busy/.test(e.message),
   );
   await assert.rejects(
-    withFetch((async () => new Response(JSON.stringify({ detail: "This file isn't shared any more." }), { status: 410 })) as FetchFn, () => fetchRelayBlob("https://relay.example/get/f1", { size: 3 })),
+    withFetch((async () => new Response(JSON.stringify({ detail: "This file isn't shared any more." }), { status: 410 })) as FetchFn, () => probeRelay("https://relay.example/get/f1", 3)),
     (e: unknown) => (e as { status?: number }).status === 410,
   );
+  // An empty file has no byte 0 (the relay would answer 416): nothing is asked.
+  let calls = 0;
+  await withFetch((async () => (calls++, new Response(null, { status: 416 }))) as FetchFn, () => probeRelay("https://relay.example/get/f0", 0));
+  assert.equal(calls, 0);
 });
 
 // ---- M-1: the hub signs in with the member's token, and one tab holds one channel ----

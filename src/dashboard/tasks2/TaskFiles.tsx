@@ -6,7 +6,7 @@ import { useFileSharing } from "../chat/fileSharing";
 import { useAttach, type Attach } from "../chat/useAttach";
 import { personIn, type Directory, type TTask } from "./engine";
 import { IcClose, type Say } from "./parts";
-import { FILES_ADD_HINT, FILES_EMPTY_HINT, FILES_FULL, FILES_HINT, fileLine, fileWaitingText, fileOpenable, filesHead, roomForFiles, taskFilesOf, TASK_FILES_MAX, type TaskFile } from "./taskFileModel";
+import { FILES_ADD_HINT, FILES_EMPTY_HINT, FILES_FULL, FILES_HINT, fileDotOff, fileLine, fileWaitingText, fileOpenable, filesHead, roomForFiles, taskFilesOf, TASK_FILES_MAX, type TaskFile } from "./taskFileModel";
 import type { TeamTasks } from "./useTeamTasks";
 
 /** The person who added a member's file: their first name, and whether their PC is known to be off. */
@@ -25,8 +25,9 @@ function adderOf(f: TaskFile, dir: Directory): { first: string; off: boolean } {
 function FileRow({ f, dir, canRemove, busy, onRemove, onGone }: { f: TaskFile; dir: Directory; canRemove: boolean; busy: boolean; onRemove: () => void; onGone: () => void }): ReactElement {
   const held = useHeld();
   const who = { ...adderOf(f, dir), heldHere: f.addedBy === "owner" ? held.some((h) => h.id === f.id) : undefined };
-  // L86 (L-2): Open fetches the file inside the page, so a holder that just went away shows "Waiting…" on the row.
-  const dl = useDownload(f, who.first, false, onGone, { inPage: true, waiting: fileWaitingText(f, who) });
+  // L86 (L-2): Open first asks the holder for byte 0, so a holder that just went away shows "Waiting…" on the row.
+  const dl = useDownload(f, who.first, false, onGone, { probe: true, waiting: fileWaitingText(f, who) });
+  const waiting = dl.view.noteKind === "wait";
   const open = fileOpenable(f);
   const type = fileTypeOf(f.name, f.mime);
   const inline = previewOf(f) !== null;
@@ -36,7 +37,7 @@ function FileRow({ f, dir, canRemove, busy, onRemove, onGone }: { f: TaskFile; d
       <TypeIcon type={type} size={34} />
       <span className="tf-file__t">
         <b title={f.name}>{f.name}</b>
-        <small data-off={who.off || !open ? "true" : "false"}>
+        <small data-off={fileDotOff(who.off, open, waiting) ? "true" : "false"}>
           {open ? <i aria-hidden="true" /> : null}
           {fileLine(f, who)}
         </small>
@@ -49,6 +50,11 @@ function FileRow({ f, dir, canRemove, busy, onRemove, onGone }: { f: TaskFile; d
       <button type="button" className="tv-btn sm tf-open" disabled={!open || dl.view.disabled} aria-label={`Open ${f.name}`} onClick={press}>
         {dl.view.ring !== null ? "Opening…" : "Open"}
       </button>
+      {dl.view.cancel ? (
+        <button type="button" className="tv-btn sm tf-cancel" aria-label={`Stop opening ${f.name}`} onClick={dl.cancel}>
+          Cancel
+        </button>
+      ) : null}
       {canRemove ? (
         <button type="button" className="tf-x" aria-label={`Remove ${f.name}`} title="Remove" disabled={busy} onClick={onRemove}>
           <IcClose size={14} sw={2.2} />

@@ -555,6 +555,8 @@ export type DlState =
   | { s: "checking" }
   /** The sender is offline: re-check every 30 s, then go on. */
   | { s: "waiting" }
+  /** L86 (L-2): asking the holder for byte 0 before the browser gets the address (probeRelay); ✕ stops it. */
+  | { s: "probing" }
   /** Save as…: streaming into the chosen file, 0…1 (null before the size is known). */
   | { s: "saving"; progress: number | null }
   | { s: "error"; message: string }
@@ -569,11 +571,16 @@ export interface DlView {
   /** A line under the button. */
   note: string | null;
   noteKind: "wait" | "error" | null;
-  /** ✕ to stop a Save as. */
+  /** ✕ to stop a Save as (or the holder check before an Open / Download). */
   cancel: boolean;
 }
 
 /** `waiting` replaces "Waiting for Priya's PC…" when the holder is not a PC (the owner's other browser, L86). */
+/** A download is under way (a new press does nothing). */
+export function dlBusy(state: DlState): boolean {
+  return state.s === "checking" || state.s === "probing" || state.s === "saving";
+}
+
 export function dlView(state: DlState, firstName: string, waiting?: string): DlView {
   const base: DlView = { label: "Download", disabled: false, ring: null, note: null, noteKind: null, cancel: false };
   switch (state.s) {
@@ -583,6 +590,8 @@ export function dlView(state: DlState, firstName: string, waiting?: string): DlV
       return { ...base, label: "Download anyway" };
     case "checking":
       return { ...base, disabled: true, ring: "spin" };
+    case "probing":
+      return { ...base, disabled: true, ring: "spin", cancel: true };
     case "waiting":
       return { ...base, disabled: true, note: waiting || waitingText(firstName), noteKind: "wait" };
     case "saving":

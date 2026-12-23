@@ -8,17 +8,16 @@ import {
   canSaveAs,
   dayText,
   durationText,
+  dlBusy,
   dlView,
   errorMessage,
   FILE_COPY,
   fetchLegacyFile,
-  fetchRelayBlob,
   fetchThumb,
   fileTypeOf,
   formatSize,
   getFileTicket,
   gridLayout,
-  IN_PAGE_MAX_BYTES,
   isAbortError,
   isLegacy,
   listSharedFiles,
@@ -26,8 +25,10 @@ import {
   nativeDownload,
   percent,
   pickSaveTarget,
+  probeRelay,
   RECHECK_MS,
   ringDash,
+  safeInlineBlob,
   saveBlob,
   SenderOffline,
   senderOnline,
@@ -406,20 +407,23 @@ interface Download {
  */
 export interface DownloadOptions {
   /**
-   * L86 (L-2): fetch files up to IN_PAGE_MAX_BYTES inside the page (Download and Open), so a holder that went away
-   * shows "Waiting…" on the row instead of a failed download in the browser's bar. Bigger files keep the native path.
+   * L86 (L-2), wave 18: before the browser gets the address (Download, or Open in a tab), ask the holder for byte 0
+   * (probeRelay), so a holder that just went away shows "Waiting…" on the row instead of a failed download in the
+   * browser's bar or a tab stuck on the relay's 503 page. The file itself is never held in this page's memory.
    */
-  inPage?: boolean;
+  probe?: boolean;
   /** The waiting line when the holder is not a person's PC ("Waiting for your other browser…"). */
   waiting?: string;
 }
 
 // oxlint-disable-next-line react/only-export-components -- the one download hook; a task file row (tasks2/TaskFiles) uses it too
 export function useDownload(file: ChatFile, first: string, risky: boolean, onGone: () => void, options: DownloadOptions = {}): Download {
-  const inPage = !!options.inPage && file.size <= IN_PAGE_MAX_BYTES;
+  const probe = !!options.probe;
   const [state, setState] = useState<DlState>({ s: "idle" });
   const pending = useRef<Pending>(null);
   const ctrl = useRef<AbortController | null>(null);
+  /** The blank tab an Open made inside the click, until it is sent to the file (✕ or a failure closes it). */
+  const tab = useRef<Window | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -464,23 +468,13 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
         put({ s: "idle" });
         return;
       }
-      if (p.kind === "native" && inPage) {
+      if (p.kind === "native" && probe) {
         const c = new AbortController();
         ctrl.current = c;
-        put({ s: "saving", progress: null });
-        let shown = -1;
+        put({ s: "probing" });
         try {
-          const blob = await fetchRelayBlob(ticket.url, file, {
-            signal: c.signal,
-            onProgress: (v) => {
-              const pct = Math.floor(v * 100);
-              if (pct !== shown) {
-                shown = pct;
-                put({ s: "saving", progress: v });
-              }
-            },
-          });
-          saveBlob(blob, file.name);
+          await probeRelay(ticket.url, file.size, c.signal);
+          nativeDownload(ticket.url, file.name);
           put({ s: "idle" });
         } catch (e) {
           // The holder is away: wait, and carry on by itself when it is back (the re-check below).
@@ -520,7 +514,7 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
         if (ctrl.current === c) ctrl.current = null;
       }
     },
-    [fail, file, inPage, put],
+    [fail, file, probe, put],
   );
 
   const run = useCallback(
@@ -564,7 +558,7 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
   };
 
   const download = async () => {
-    if (state.s === "checking" || state.s === "saving" || !asked()) return;
+    if (dlBusy(state) || !asked()) return;
     if (isLegacy(file)) {
       put({ s: "checking" });
       try {
@@ -586,7 +580,7 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
   };
 
   const saveAs = async () => {
-    if (state.s === "checking" || state.s === "saving" || !asked()) return;
+    if (dlBusy(state) || !asked()) return;
     let target;
     try {
       target = await pickSaveTarget(file.name);
@@ -611,12 +605,28 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
   };
 
   const openTab = () => {
-    if (state.s === "checking" || state.s === "saving") return;
-    // The tab opens inside the click (no pop-up block), then goes to the file once the ticket is here.
+    if (dlBusy(state)) return;
+    // The tab opens inside the click (no pop-up block), then goes to the file once the holder answered. It never
+    // keeps a handle on this page (opener cut), and a file is only shown here with a safe type (safeInlineBlob).
     const win = window.open("", "_blank");
+    if (win) {
+      try {
+        win.opener = null;
+        win.document.title = `Opening ${file.name}…`;
+        win.document.body.textContent = `Opening ${file.name}…`;
+      } catch {
+        // A browser that already moved the tab elsewhere: nothing to write.
+      }
+    }
+    tab.current = win;
     const goTo = (url: string) => {
+      tab.current = null;
       if (win && !win.closed) win.location.href = url;
       else window.open(url, "_blank", "noopener");
+    };
+    const closeTab = () => {
+      if (tab.current === win) tab.current = null;
+      if (win && !win.closed) win.close();
     };
     void (async () => {
       put({ s: "checking" });
@@ -624,30 +634,33 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
         const held = findHeld(file.id);
         const local = held ? await heldBlob(held.ref) : null;
         if (local) {
-          goTo(URL.createObjectURL(local));
+          goTo(URL.createObjectURL(safeInlineBlob(local)));
           put({ s: "idle" });
           return;
         }
         const ticket = await getFileTicket(file.id);
         if (!(await senderOnline(ticket))) {
-          win?.close();
+          closeTab();
           pending.current = null;
           put({ s: "waiting" });
           return;
         }
-        if (inPage) {
-          // In the page first (L-2): a 503 closes the empty tab and the row says "Waiting…".
-          const blob = await fetchRelayBlob(ticket.inline_url, file);
-          const url = URL.createObjectURL(blob);
-          goTo(url);
-          window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-          put({ s: "idle" });
-          return;
+        if (probe) {
+          // L-2: the holder answers byte 0 first; a 503 closes the empty tab and the row says "Waiting…". The tab then
+          // streams inline_url itself (the relay's own inline type + nosniff, seeking, no copy in this page).
+          const c = new AbortController();
+          ctrl.current = c;
+          put({ s: "probing" });
+          try {
+            await probeRelay(ticket.inline_url, file.size, c.signal);
+          } finally {
+            if (ctrl.current === c) ctrl.current = null;
+          }
         }
         goTo(ticket.inline_url);
         put({ s: "idle" });
       } catch (e) {
-        win?.close();
+        closeTab();
         fail(e);
       }
     })();
@@ -656,6 +669,9 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
   const cancel = () => {
     ctrl.current?.abort();
     pending.current = null;
+    const win = tab.current;
+    tab.current = null;
+    if (win && !win.closed) win.close();
     put({ s: "idle" });
   };
 

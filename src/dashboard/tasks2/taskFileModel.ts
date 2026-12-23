@@ -96,6 +96,14 @@ export function fileOpenable(f: TaskFile): boolean {
   return f.state === "ok" && f.available;
 }
 
+/**
+ * The row's status dot is grey (`data-off`) when the holder is known to be off, the file is no longer shared, or the
+ * row is waiting for the holder (L-2): never green next to "Waiting for …".
+ */
+export function fileDotOff(holderOff: boolean, openable: boolean, waiting: boolean): boolean {
+  return holderOff || !openable || waiting;
+}
+
 /** "Files · 2", or "Files" when there are none. */
 export function filesHead(n: number): string {
   return n > 0 ? `Files · ${n}` : "Files";
