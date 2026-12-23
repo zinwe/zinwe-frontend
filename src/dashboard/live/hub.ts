@@ -11,6 +11,10 @@
  * staggers its reloads, skips hooks that just loaded and skips the tab's first `synced`; the hub hands screens a narrow
  * `{stretchPolls, reconnecting}` view, so a heartbeat or an event never re-renders the dashboard.
  * An old backend without `/api/live/` never gets past `off`: nothing here changes, polls keep today's rate (§7.3).
+ *
+ * L86 (web-mchat): the member web uses the same hub with its own token. `startLive()` = the owner (`Token`), and
+ * `startLive(memberLiveAuth(...))` = a member (`Member`, subject `m<id>`, core §3.2). One channel per tab: a start for
+ * the other kind closes the running one first, and a release from the closed one does nothing.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { attachPageSignals, createBrowserLiveClient, STRETCHED_POLL_MS } from "../../lib/live/index.ts";
@@ -42,6 +46,9 @@ const IDLE_STATUS: LiveStatus = { phase: "idle", transport: "rest", stretchPolls
 
 
 let client: LiveClient | null = null;
+/** Who the running channel signs in as ("owner" or "member:<token tail>"), and its generation. */
+let clientKey = "";
+let generation = 0;
 let detachSignals: (() => void) | null = null;
 let offNotes: (() => void) | null = null;
 let offStatus: (() => void) | null = null;
@@ -111,44 +118,70 @@ function setStatus(next: LiveStatus): void {
   for (const l of [...statusListeners]) l();
 }
 
-/** Start the channel (first caller) and return the function that releases it. Safe to call from several places. */
-export function startLive(): () => void {
+/** Who a channel signs in as (`startLive`). `key` tells two identities apart; the header is read at each call. */
+export interface LiveAuth {
+  key: string;
+  authHeader: () => string | null;
+}
+
+const OWNER_AUTH: LiveAuth = {
+  key: "owner",
+  authHeader: () => {
+    const token = getToken();
+    return token ? `Token ${token}` : null;
+  },
+};
+
+function stopClient(): void {
+  detachSignals?.();
+  offNotes?.();
+  offStatus?.();
+  client?.stop();
+  client = null;
+  clientKey = "";
+  users = 0;
+  generation++;
+  detachSignals = offNotes = offStatus = null;
+  everSynced = false;
+  syncedCount = 0;
+  typing = EMPTY_TYPING;
+  window.clearTimeout(typingTimer);
+  emitTyping();
+  setStatus(IDLE_STATUS);
+}
+
+/**
+ * Start the channel (first caller) and return the function that releases it. Safe to call from several places.
+ * `auth` defaults to the owner's token; the member web passes its own (`memberLiveAuth`).
+ */
+export function startLive(auth: LiveAuth = OWNER_AUTH): () => void {
+  if (client && clientKey !== auth.key) stopClient();
   users++;
   if (!client) {
     const made = createBrowserLiveClient({
-      authHeader: () => {
-        const token = getToken();
-        return token ? `Token ${token}` : null;
-      },
+      authHeader: auth.authHeader,
       // L77(5), int17 review 9: one version source. The ticket call carries X-Zinwe-App (core §3.3, §6) and the
       // socket's auth frame names the same version, both from package.json via VITE_APP_VERSION.
       appHeader: webAppHeader(APP_VERSION),
       client: { app: "web", version: APP_VERSION },
     });
     client = made;
+    clientKey = auth.key;
     offNotes = made.on(onNote);
     offStatus = made.onStatus(setStatus);
     detachSignals = attachPageSignals(made);
     setStatus(made.status);
     made.start();
   }
+  const mine = generation;
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    if (mine !== generation) return; // that channel was already closed for another sign-in
     users--;
     if (users > 0 || !client) return;
-    detachSignals?.();
-    offNotes?.();
-    offStatus?.();
-    client.stop();
-    client = null;
-    detachSignals = offNotes = offStatus = null;
-    everSynced = false;
-    syncedCount = 0;
-    typing = EMPTY_TYPING;
-    window.clearTimeout(typingTimer);
-    setStatus(IDLE_STATUS);
+    stopClient();
   };
 }
 

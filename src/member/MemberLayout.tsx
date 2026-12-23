@@ -9,6 +9,7 @@
  *   §4.5) brings the notice step back ("We updated our terms"); a 426 `update_required` (core §6) asks for a reload.
  * - Another tab signing in to a different team swaps the token: the frame shows Loading until /me answers for the
  *   new token, and the pages remount (their lists are per token).
+ * - L86: runs the live channel (memberLive.ts) with the member token while signed in and the notice is accepted.
  * - Private: kept out of search and Microsoft Clarity (`/member` in NOINDEX_PREFIXES) and masked (data-clarity-mask).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
@@ -19,6 +20,7 @@ import { acceptMemberNotice, getMemberMe, memberLogout, MemberApiError, subscrib
 import { getMemberToken, subscribeMemberToken } from "../lib/memberSession";
 import { consentCopy, consentVersion, forToken, initials, needsConsent, noticeLink, normaliseConsent, trapFocus, type MeJSON } from "./model";
 import { MemberContext, type MemberCtx } from "./memberContext";
+import { useMemberLive } from "./memberLive";
 import "../styles/dash13.css";
 import "./member.css";
 
@@ -166,6 +168,8 @@ export default function MemberLayout(): ReactElement {
   }, [navigate]);
 
   const ctx = useMemo<MemberCtx | null>(() => (load.s === "ready" ? { me: load.me, unread, setUnread, signOut } : null), [load, unread, signOut]);
+  // L86: the live channel with the member's token, only once the notice is accepted (a ticket without it is 403).
+  useMemberLive(token, load.s === "ready" && !needsConsent(load.me.consent));
 
   if (!token || load.s === "out") {
     return <Navigate to="/member/sign-in" replace state={load.s === "out" && load.text ? { ended: load.text } : undefined} />;

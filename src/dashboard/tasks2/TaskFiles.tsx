@@ -1,11 +1,12 @@
 import { useState, type ReactElement } from "react";
 import { errorMessage, fileTypeOf, formatSize, previewOf } from "../../lib/api";
 import { AttachButton, SendTray, TypeIcon, useDownload } from "../chat/ChatFiles";
+import { useHeld } from "../chat/fileHold";
 import { useFileSharing } from "../chat/fileSharing";
 import { useAttach, type Attach } from "../chat/useAttach";
 import { personIn, type Directory, type TTask } from "./engine";
 import { IcClose, type Say } from "./parts";
-import { FILES_ADD_HINT, FILES_EMPTY_HINT, FILES_FULL, FILES_HINT, fileLine, fileOpenable, filesHead, roomForFiles, taskFilesOf, TASK_FILES_MAX, type TaskFile } from "./taskFileModel";
+import { FILES_ADD_HINT, FILES_EMPTY_HINT, FILES_FULL, FILES_HINT, fileLine, fileWaitingText, fileOpenable, filesHead, roomForFiles, taskFilesOf, TASK_FILES_MAX, type TaskFile } from "./taskFileModel";
 import type { TeamTasks } from "./useTeamTasks";
 
 /** The person who added a member's file: their first name, and whether their PC is known to be off. */
@@ -22,8 +23,10 @@ function adderOf(f: TaskFile, dir: Directory): { first: string; off: boolean } {
  * PC…" and Open carries on by itself when it is back.
  */
 function FileRow({ f, dir, canRemove, busy, onRemove, onGone }: { f: TaskFile; dir: Directory; canRemove: boolean; busy: boolean; onRemove: () => void; onGone: () => void }): ReactElement {
-  const who = adderOf(f, dir);
-  const dl = useDownload(f, who.first, false, onGone);
+  const held = useHeld();
+  const who = { ...adderOf(f, dir), heldHere: f.addedBy === "owner" ? held.some((h) => h.id === f.id) : undefined };
+  // L86 (L-2): Open fetches the file inside the page, so a holder that just went away shows "Waiting…" on the row.
+  const dl = useDownload(f, who.first, false, onGone, { inPage: true, waiting: fileWaitingText(f, who) });
   const open = fileOpenable(f);
   const type = fileTypeOf(f.name, f.mime);
   const inline = previewOf(f) !== null;

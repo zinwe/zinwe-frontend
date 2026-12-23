@@ -2,7 +2,12 @@
  * TASK-06 / CHAT (F9; board MemberChat): the member's chats in a browser — the owner chat first (A1–A3), then groups
  * and private chats (C1, C4, C5, C8). Text only from here; voice notes and files PLAY / download (F4 ticket, L36),
  * the mic says "Voice notes are recorded in the Zinwe app on your PC or phone. You can play them here."
- * A private chat shows "Private chat. Your company owner cannot read it." Polls every 30 s (live F2 is another lane).
+ * A private chat shows "Private chat. Your company owner cannot read it."
+ * L86: live (memberLive.ts, core §3): an event for the open chat reloads it at once, so a line shows within the 2 s
+ * target; the typing line ("Ananya is typing…"), Seen ticks (read events) and the "Reconnecting…" line come from the
+ * same channel. The 15 s poll stays as the fallback (stretched to 5 min while live is healthy). Reading a chat on
+ * screen tells the server (C8 / A3), so the other side's "Seen" turns on. An old backend without the member chat
+ * routes keeps "Chat isn't on the web yet"; a single chat that answers 404 says it isn't available any more.
  * Phones (≤ 760 px): the list, or one chat with a Back button.
  * A thread answer is used only for the chat still on screen (`stillWanted`); a line sent offline waits as
  * "Waiting to send" and goes out with the same `client_ref` when the browser is back online (chatLines.ts).
@@ -25,8 +30,10 @@ import {
 import { normaliseFile, type ChatFile } from "../../lib/chatFileModel";
 import { VOICE_COPY, isVoiceNote, voicePreview } from "../../lib/voiceNote";
 import { VoicePlayer } from "../../dashboard/chat/VoicePlayer";
+import { useLiveRefresh, useReconnecting, useTypingLine, useTypingSender } from "../../dashboard/live/hub";
 import { useMember } from "../memberContext";
-import { DIRECT_PRIVATE, adminText, adminUnread, chatList, chatTime, chatUnread, firstName, seenWord } from "../model";
+import { CHAT_COPY, THREAD_POLL_MS, newestFromOthers, readDue, threadMissingText, threadRoom, threadTopic } from "../liveRules";
+import { DIRECT_PRIVATE, type ConversationJSON, adminText, adminUnread, chatList, chatTime, chatUnread, firstName, seenWord } from "../model";
 import {
   WAITING,
   chatKey,
@@ -46,6 +53,11 @@ import { useMemberChats } from "../useMemberData";
 import { useNow } from "../useNow";
 
 const ticket = (id: string) => memberFileTicket(id);
+
+/** The owner chat always takes a reply; a group or direct chat unless it is read-only for this member. */
+function canPostIn(sel: string | null, conv: ConversationJSON | null): boolean {
+  return sel === "owner" || (conv ? conv.can_post !== false && !conv.read_only : false);
+}
 
 function FileLine({ file, first, mine }: { file: ChatFile; first: string; mine: boolean }): ReactElement {
   const [note, setNote] = useState("");
@@ -107,6 +119,13 @@ export default function MemberChatPage(): ReactElement {
   }, [key]);
   // One client_ref per draft, kept if the send has to be tried again (chatLines.ts).
   const draftRef = useRef<string | null>(null);
+  // Per chat: the newest line from someone else this tab told the server it read (C8).
+  const readMark = useRef(new Map<string, number>());
+  const topic = threadTopic(sel, conv?.id, me.member.id);
+  const room = threadRoom(sel, conv?.id, me.member.id);
+  const typingNow = useTypingLine(room);
+  const reconnecting = useReconnecting();
+  const routesMissing = chats.missing;
 
   const unread = chatUnread(chats.convs, chats.admin);
   useEffect(() => setUnread(unread), [unread, setUnread]);
@@ -126,17 +145,23 @@ export default function MemberChatPage(): ReactElement {
       } else if (conv) {
         const list = await conversationLines(conv.id);
         if (!fresh()) return;
-        setLines([...list].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((l) => fromLine(l, me.member.id)));
-        if (conv.unread > 0) void readConversation(conv.id).then(chats.reload, () => undefined);
+        const shown = [...list].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((l) => fromLine(l, me.member.id));
+        setLines(shown);
+        const newest = newestFromOthers(list.map((l) => ({ id: l.id, mine: l.by.kind === "member" && l.by.member_id === me.member.id })));
+        const due = readDue(readMark.current.get(want), newest, conv.unread);
+        // A hidden tab has not read it: keep the old mark, so the line is marked once the chat is really seen.
+        const seen = document.visibilityState === "visible";
+        if (!due.read || seen) readMark.current.set(want, due.mark);
+        if (due.read && seen) void readConversation(conv.id).then(chats.reload, () => undefined);
       }
       setError("");
     } catch (e) {
       if (!fresh()) return;
-      setError(routeMissing(e) ? "Chat isn't on the web yet. Use the Zinwe app on your PC." : errorMessage(e));
+      setError(routeMissing(e) ? threadMissingText(routesMissing) : errorMessage(e));
     } finally {
       if (fresh()) setLoading(false);
     }
-  }, [sel, conv, owner, me.member.id, chats.reload]);
+  }, [sel, conv, owner, me.member.id, chats.reload, routesMissing]);
 
   useEffect(() => {
     setLoading(true);
@@ -147,12 +172,10 @@ export default function MemberChatPage(): ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, conv?.id]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadThread();
-    }, 15_000);
-    return () => window.clearInterval(id);
-  }, [loadThread]);
+  // An event for this chat (a line, an edit, a delete, a read mark) reloads it at once; the poll is the fallback.
+  const reloadThread = useCallback(() => void loadThread(), [loadThread]);
+  useLiveRefresh(reloadThread, THREAD_POLL_MS, topic ? [topic] : null);
+  useTypingSender(canPostIn(sel, conv) ? room : null, text);
 
   const waitingHere = waitingIn(outbox, key).length;
   useEffect(() => {
@@ -237,7 +260,7 @@ export default function MemberChatPage(): ReactElement {
   const ownerPreview = lastOwner ? `${lastOwner.sender === "member" ? "You: " : ""}${lastOwner.file && isVoiceNote(normaliseFile(lastOwner.file)) ? voicePreview(normaliseFile(lastOwner.file)?.duration_s) : adminText(lastOwner)}` : "Say hi";
   const title = sel === "owner" ? owner : (conv?.name ?? "");
   const sub = sel === "owner" ? "Owner" : conv?.kind === "group" ? `${conv.members?.length ?? 0} people` : "Private chat";
-  const canPost = sel === "owner" || (conv ? conv.can_post !== false && !conv.read_only : false);
+  const canPost = canPostIn(sel, conv);
 
   return (
     <div className="mb-page mb-page--chat">
@@ -247,7 +270,7 @@ export default function MemberChatPage(): ReactElement {
           {chats.loading ? (
             <p className="mb-muted mb-pad">Loading…</p>
           ) : chats.missing ? (
-            <p className="mb-muted mb-pad">Chat isn't on the web yet. Use the Zinwe app on your PC.</p>
+            <p className="mb-muted mb-pad">{CHAT_COPY.notOnWeb}</p>
           ) : (
             <ul>
               <li>
@@ -294,6 +317,11 @@ export default function MemberChatPage(): ReactElement {
                   <small>{sub}</small>
                 </span>
               </header>
+              {reconnecting ? (
+                <p className="mb-conn" role="status">
+                  {CHAT_COPY.reconnecting}
+                </p>
+              ) : null}
               {conv?.kind === "direct" ? <p className="mb-private">{DIRECT_PRIVATE}</p> : null}
               <div className="mb-thread__lines" aria-live="polite">
                 {loading ? <p className="mb-muted mb-pad">Loading…</p> : null}
@@ -336,6 +364,16 @@ export default function MemberChatPage(): ReactElement {
                 ))}
                 <div ref={endRef} />
               </div>
+              {typingNow ? (
+                <p className="mb-typing" aria-live="polite">
+                  <span className="mb-typing__dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  {typingNow}
+                </p>
+              ) : null}
               {error ? (
                 <p className="mb-err mb-pad" role="alert">
                   {error}

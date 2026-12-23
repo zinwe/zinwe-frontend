@@ -573,7 +573,8 @@ export interface DlView {
   cancel: boolean;
 }
 
-export function dlView(state: DlState, firstName: string): DlView {
+/** `waiting` replaces "Waiting for Priya's PC…" when the holder is not a PC (the owner's other browser, L86). */
+export function dlView(state: DlState, firstName: string, waiting?: string): DlView {
   const base: DlView = { label: "Download", disabled: false, ring: null, note: null, noteKind: null, cancel: false };
   switch (state.s) {
     case "idle":
@@ -583,7 +584,7 @@ export function dlView(state: DlState, firstName: string): DlView {
     case "checking":
       return { ...base, disabled: true, ring: "spin" };
     case "waiting":
-      return { ...base, disabled: true, note: waitingText(firstName), noteKind: "wait" };
+      return { ...base, disabled: true, note: waiting || waitingText(firstName), noteKind: "wait" };
     case "saving":
       return { ...base, disabled: true, ring: state.progress === null ? "spin" : Math.min(1, Math.max(0, state.progress)), cancel: true };
     case "error":

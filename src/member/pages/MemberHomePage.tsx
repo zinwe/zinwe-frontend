@@ -1,7 +1,8 @@
 /**
  * HOME-01 / TASK-06 (F9; board MemberHome): greeting, My tasks (open, overdue and today first), Unread chats, and Help
  * (Home only, D4 / L4): Report a problem · Ask a question (goes to the Zinwe team, "For a quick answer, ask {owner}") ·
- * Search help · Request a feature. Sends go to `POST /api/member/issues/` (P6).
+ * Search help · Request a feature. Sends go to `POST /api/member/issues/` (P6). Unread chats and My tasks reload on a
+ * live event (L86, memberLive.ts); an old backend without the member chat routes keeps "Chat isn't on the web yet".
  */
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -31,6 +32,7 @@ import {
   type MemberTask,
 } from "../model";
 import { Avatar, TaskRow, Toast, type ToastMsg } from "../parts";
+import { CHAT_COPY } from "../liveRules";
 import { useMemberChats, useMemberTasks } from "../useMemberData";
 import { useNow } from "../useNow";
 
@@ -280,7 +282,7 @@ export default function MemberHomePage(): ReactElement {
           {chats.loading ? (
             <p className="mb-muted mb-pad">Loading…</p>
           ) : chats.missing ? (
-            <p className="mb-muted mb-pad">Chat isn't on the web yet. Use the Zinwe app on your PC.</p>
+            <p className="mb-muted mb-pad">{CHAT_COPY.notOnWeb}</p>
           ) : ownerUnread === 0 && unreadConvs.length === 0 ? (
             <p className="mb-muted mb-pad">No unread messages.</p>
           ) : (

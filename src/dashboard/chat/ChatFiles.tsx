@@ -12,11 +12,13 @@ import {
   errorMessage,
   FILE_COPY,
   fetchLegacyFile,
+  fetchRelayBlob,
   fetchThumb,
   fileTypeOf,
   formatSize,
   getFileTicket,
   gridLayout,
+  IN_PAGE_MAX_BYTES,
   isAbortError,
   isLegacy,
   listSharedFiles,
@@ -402,8 +404,19 @@ interface Download {
  * Download off, and a re-check every 30 s that then carries on by itself. Save as… streams into a picked file with
  * our ring and %. A program file asks once more. A file this browser keeps is saved straight from here.
  */
+export interface DownloadOptions {
+  /**
+   * L86 (L-2): fetch files up to IN_PAGE_MAX_BYTES inside the page (Download and Open), so a holder that went away
+   * shows "Waiting…" on the row instead of a failed download in the browser's bar. Bigger files keep the native path.
+   */
+  inPage?: boolean;
+  /** The waiting line when the holder is not a person's PC ("Waiting for your other browser…"). */
+  waiting?: string;
+}
+
 // oxlint-disable-next-line react/only-export-components -- the one download hook; a task file row (tasks2/TaskFiles) uses it too
-export function useDownload(file: ChatFile, first: string, risky: boolean, onGone: () => void): Download {
+export function useDownload(file: ChatFile, first: string, risky: boolean, onGone: () => void, options: DownloadOptions = {}): Download {
+  const inPage = !!options.inPage && file.size <= IN_PAGE_MAX_BYTES;
   const [state, setState] = useState<DlState>({ s: "idle" });
   const pending = useRef<Pending>(null);
   const ctrl = useRef<AbortController | null>(null);
@@ -451,6 +464,33 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
         put({ s: "idle" });
         return;
       }
+      if (p.kind === "native" && inPage) {
+        const c = new AbortController();
+        ctrl.current = c;
+        put({ s: "saving", progress: null });
+        let shown = -1;
+        try {
+          const blob = await fetchRelayBlob(ticket.url, file, {
+            signal: c.signal,
+            onProgress: (v) => {
+              const pct = Math.floor(v * 100);
+              if (pct !== shown) {
+                shown = pct;
+                put({ s: "saving", progress: v });
+              }
+            },
+          });
+          saveBlob(blob, file.name);
+          put({ s: "idle" });
+        } catch (e) {
+          // The holder is away: wait, and carry on by itself when it is back (the re-check below).
+          if (e instanceof SenderOffline) pending.current = p;
+          fail(e);
+        } finally {
+          if (ctrl.current === c) ctrl.current = null;
+        }
+        return;
+      }
       if (p.kind === "native") {
         nativeDownload(ticket.url, file.name);
         put({ s: "idle" });
@@ -480,7 +520,7 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
         if (ctrl.current === c) ctrl.current = null;
       }
     },
-    [fail, file.name, file.size, put],
+    [fail, file, inPage, put],
   );
 
   const run = useCallback(
@@ -595,6 +635,15 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
           put({ s: "waiting" });
           return;
         }
+        if (inPage) {
+          // In the page first (L-2): a 503 closes the empty tab and the row says "Waiting…".
+          const blob = await fetchRelayBlob(ticket.inline_url, file);
+          const url = URL.createObjectURL(blob);
+          goTo(url);
+          window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+          put({ s: "idle" });
+          return;
+        }
         goTo(ticket.inline_url);
         put({ s: "idle" });
       } catch (e) {
@@ -610,7 +659,7 @@ export function useDownload(file: ChatFile, first: string, risky: boolean, onGon
     put({ s: "idle" });
   };
 
-  return { state, view: dlView(state, first), download, saveAs, openTab, cancel, saveAsOk: canSaveAs() && !isLegacy(file) };
+  return { state, view: dlView(state, first, options.waiting), download, saveAs, openTab, cancel, saveAsOk: canSaveAs() && !isLegacy(file) };
 }
 
 /** Download ▾ (Save as…), or the ring with % and ✕ while saving. */

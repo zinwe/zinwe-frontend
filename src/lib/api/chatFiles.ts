@@ -259,10 +259,10 @@ export async function pickSaveTarget(name: string): Promise<SaveHandle | null> {
 }
 
 /**
- * Stream the relay's answer into the picked file, telling `onProgress` 0…1 as bytes arrive. 503 → SenderOffline,
- * 410 → ApiError(410). The file is left untouched (aborted) when it fails or is cancelled.
+ * The relay's answer for a get ticket, checked: 503 → SenderOffline (or the relay's own "busy" sentence), 410 →
+ * ApiError(410), any other failure → ApiError. Resolves only with a 2xx that has a body.
  */
-export async function streamToFile(url: string, target: SaveHandle, size: number, { onProgress, signal }: { onProgress?: (p: number) => void; signal?: AbortSignal } = {}): Promise<void> {
+async function relayAnswer(url: string, signal?: AbortSignal): Promise<Response & { body: ReadableStream<Uint8Array> }> {
   const response = await fetch(url, { credentials: "omit", cache: "no-store", signal });
   if (response.status === 503) {
     // "The relay is busy. Try again in a minute." is said as it is; anything else = the sender's device is away.
@@ -271,6 +271,41 @@ export async function streamToFile(url: string, target: SaveHandle, size: number
     throw new SenderOffline();
   }
   if (!response.ok || !response.body) throw fileError(response.status, await readBody(response), null);
+  return response as Response & { body: ReadableStream<Uint8Array> };
+}
+
+/** Files up to this size are fetched inside the page (fetchRelayBlob); bigger ones go to the browser's own download. */
+export const IN_PAGE_MAX_BYTES = 200 * 1024 * 1024;
+
+/**
+ * L86 (L-2): fetch a file through the relay inside the page, as a Blob, telling `onProgress` 0…1. The relay can say
+ * "online" for up to 40 s after a holder went away and then answer 503 after its 20 s wait; a bare browser download
+ * would fail in the download bar with nothing on the page, this throws SenderOffline so the row can say "Waiting…".
+ */
+export async function fetchRelayBlob(url: string, file: { size: number; mime?: string }, { onProgress, signal }: { onProgress?: (p: number) => void; signal?: AbortSignal } = {}): Promise<Blob> {
+  const response = await relayAnswer(url, signal);
+  const total = Number(response.headers.get("Content-Length")) || file.size;
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      parts.push(value);
+      got += value.byteLength;
+      if (total > 0) onProgress?.(Math.min(1, got / total));
+    }
+  }
+  return new Blob(parts as BlobPart[], { type: file.mime || response.headers.get("Content-Type") || "application/octet-stream" });
+}
+
+/**
+ * Stream the relay's answer into the picked file, telling `onProgress` 0…1 as bytes arrive. 503 → SenderOffline,
+ * 410 → ApiError(410). The file is left untouched (aborted) when it fails or is cancelled.
+ */
+export async function streamToFile(url: string, target: SaveHandle, size: number, { onProgress, signal }: { onProgress?: (p: number) => void; signal?: AbortSignal } = {}): Promise<void> {
+  const response = await relayAnswer(url, signal);
   const total = Number(response.headers.get("Content-Length")) || size;
   const writable = await target.createWritable();
   let got = 0;

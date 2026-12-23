@@ -55,11 +55,28 @@ export interface FileLineCtx {
   first: string;
   /** Their PC is known to be off (the directory's last report). */
   off: boolean;
+  /**
+   * The owner's own file: this browser keeps it (true), or another browser of the owner does (false). Left out = this
+   * browser (today's line). L86 (L-3): "here" is only true in the browser that holds it.
+   */
+  heldHere?: boolean;
+}
+
+/** L86 (L-3): the owner's file kept by another of their browsers. */
+export const OTHER_BROWSER = {
+  opens: "Opens while Zinwe is open in your other browser",
+  waiting: "Waiting for your other browser…",
+} as const;
+
+/** The row's waiting line when Open meets a holder that is away: only the owner's other browser has its own words. */
+export function fileWaitingText(f: TaskFile, ctx: FileLineCtx): string | undefined {
+  return f.addedBy === "owner" && ctx.heldHere === false ? OTHER_BROWSER.waiting : undefined;
 }
 
 /**
  * The line under a file: "2.4 MB · from you · Opens while Zinwe is open here", "1.8 MB · from Priya · Opens while
- * Priya’s PC is on", "… Priya’s PC is off. Opens when it is on again", or what became of it.
+ * Priya’s PC is on", "… Priya’s PC is off. Opens when it is on again", or what became of it. The owner's file in a
+ * browser that does not keep it: "… from you · Opens while Zinwe is open in your other browser".
  */
 export function fileLine(f: TaskFile, ctx: FileLineCtx): string {
   const size = formatSize(f.size);
@@ -67,7 +84,7 @@ export function fileLine(f: TaskFile, ctx: FileLineCtx): string {
   const from = mine ? "from you" : `from ${ctx.first || "the team"}`;
   if (f.state === "stopped" || f.state === "gone") return `${size} · ${from} · ${FILE_COPY.notShared}`;
   if (f.state === "old") return `${size} · ${from} · Kept for 30 days, so it is no longer available.`;
-  if (mine) return `${size} · ${from} · Opens while Zinwe is open here`;
+  if (mine) return `${size} · ${from} · ${ctx.heldHere === false ? OTHER_BROWSER.opens : "Opens while Zinwe is open here"}`;
   const pc = ctx.first ? `${ctx.first}’s PC` : "the sender’s PC";
   return ctx.off ? `${size} · ${from} · ${capitalise(pc)} is off. Opens when it is on again` : `${size} · ${from} · Opens while ${pc} is on`;
 }

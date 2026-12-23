@@ -7,7 +7,6 @@
  * themselves, so SVG (nonzero) and WPF (EvenOdd) draw them the same. `bg` fills the whole box: clip it to a circle.
  * Initials on the role tint stay the fallback when a person has no picture.
  */
-import type { MemberRole } from "../../lib/api";
 import library from "./avatars.json";
 
 export interface AvatarArt {
@@ -34,19 +33,5 @@ export function avatarArt(key: string): AvatarArt | undefined {
   return BY_KEY.get(key);
 }
 
-/** [line, avatar tint, avatar ink] per role: black, greys and orange only (v1.3.2); the role name carries it.
- *  The FR-44 faces keep their own colours. The Team card's top line now comes from roleColour (one hue per role). */
-export const ROLE_COLORS: Record<MemberRole, readonly [string, string, string]> = {
-  developer: ["#404040", "#F5F5F5", "#404040"],
-  designer: ["#6B6B6B", "#F5F5F5", "#404040"],
-  sales: ["#F26A0A", "#FDEBDC", "#8A3A04"],
-  support: ["#6B6B6B", "#F5F5F5", "#404040"],
-  accounts: ["#F26A0A", "#FDEBDC", "#8A3A04"],
-  operations: ["#6B6B6B", "#F5F5F5", "#404040"],
-  management: ["#141210", "#F5F5F5", "#404040"],
-  other: ["#D4D4D4", "#F5F5F5", "#6B6B6B"],
-};
-
-export function roleColors(role: MemberRole | "" | undefined): readonly [string, string, string] {
-  return role ? ROLE_COLORS[role] : ROLE_COLORS.other;
-}
+// The role colours live in roleColors.ts (no JSON import, so the node tests can load them).
+export { ROLE_COLORS, roleColors } from "./roleColors";

@@ -220,9 +220,13 @@ function listOf(raw: unknown): unknown[] {
   return [];
 }
 
-function authorOf(raw: unknown): ChatAuthor | null {
-  // `last.by` and a report's `message.by` are plain names (a member's, or the owner's first name).
-  if (typeof raw === "string") return raw ? { kind: "member", member_id: null, name: raw } : null;
+/**
+ * `last.by` and a report's `message.by` are plain names (a member's, or the owner's first name). L86 (L-1): the newest
+ * line's `last` may carry `by_kind` ("owner" | "member", additive); with it the owner's own line reads "You:". Without
+ * it (an older backend) a plain name counts as a member's, as before.
+ */
+export function authorOf(raw: unknown, byKind?: unknown): ChatAuthor | null {
+  if (typeof raw === "string") return raw ? { kind: byKind === "owner" ? "owner" : "member", member_id: null, name: raw } : null;
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<ChatAuthor>;
   return { kind: r.kind === "member" ? "member" : "owner", member_id: typeof r.member_id === "number" ? r.member_id : null, name: String(r.name ?? "") };
@@ -235,7 +239,7 @@ export function normaliseGroup(raw: unknown): ChatGroup {
     : Array.isArray(r.members)
       ? r.members.map((m) => m.member_id ?? m.id).filter((n): n is number => typeof n === "number")
       : [];
-  const lastRaw = (r.last_message ?? (r as { last?: unknown }).last) as (Partial<GroupLastLine> & { by?: unknown; file?: unknown; file_name?: unknown }) | null | undefined;
+  const lastRaw = (r.last_message ?? (r as { last?: unknown }).last) as (Partial<GroupLastLine> & { by?: unknown; by_kind?: unknown; file?: unknown; file_name?: unknown }) | null | undefined;
   const last = lastRaw && typeof lastRaw === "object" ? lastRaw : null;
   return {
     id: Number(r.id),
@@ -249,7 +253,7 @@ export function normaliseGroup(raw: unknown): ChatGroup {
     last_message: last
       ? {
           text: String(last.text ?? ""),
-          by: authorOf(last.by),
+          by: authorOf(last.by, last.by_kind),
           at: String(last.at ?? ""),
           system: !!last.system || (last.by as unknown) === "",
           task_id: last.task_id ?? null,

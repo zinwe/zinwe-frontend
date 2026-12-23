@@ -1,6 +1,7 @@
 /**
  * F9: the member's tasks (one list, assigned + personal; tasks §6.1) and chat summary, shared by Home, Tasks and Chat.
- * Polls while the tab is visible (the live channel F2 is wired by the live lane, not here).
+ * L86: an event on the live channel (memberLive.ts) reloads them at once; the 30 s poll stays as the fallback and
+ * stretches to 5 min while the channel is healthy. Both also reload when the tab comes back into view.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -12,26 +13,9 @@ import {
   routeMissing,
 } from "../lib/api/member";
 import { errorMessage } from "../lib/api/http";
+import { LIST_POLL_MS, LIST_TOPICS, TASK_TOPICS } from "./liveRules";
+import { useLiveTick } from "./memberLive";
 import { mergeTasks, toMemberTask, type AdminMessageJSON, type ConversationJSON, type MemberTask } from "./model";
-
-const POLL_MS = 30_000;
-
-/** Bumps a counter every `ms` while the tab is visible, and when it comes back into view. */
-function usePollTick(ms: number): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => {
-      if (document.visibilityState === "visible") setTick((t) => t + 1);
-    };
-    const id = window.setInterval(bump, ms);
-    document.addEventListener("visibilitychange", bump);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", bump);
-    };
-  }, [ms]);
-  return tick;
-}
 
 async function fetchTasks(memberId: number): Promise<MemberTask[]> {
   const [open, done] = await Promise.all([listMemberTasks("open", 300), listMemberTasks("done", 20)]);
@@ -55,7 +39,7 @@ export function useMemberTasks(memberId: number): TasksState {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const gen = useRef(0);
-  const poll = usePollTick(POLL_MS);
+  const poll = useLiveTick(LIST_POLL_MS, TASK_TOPICS);
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
@@ -131,7 +115,7 @@ export function useMemberChats(): ChatsState {
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
 
-  const poll = usePollTick(POLL_MS);
+  const poll = useLiveTick(LIST_POLL_MS, LIST_TOPICS);
   const [again, setAgain] = useState(0);
   const waiters = useRef<Array<() => void>>([]);
 
