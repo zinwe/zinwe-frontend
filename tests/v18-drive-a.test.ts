@@ -22,7 +22,8 @@ const { ApiError, errorCode, errorDetail } = await import("../src/lib/api/index.
 const { setToken } = await import("../src/lib/session.ts");
 const { cleanUrl } = await import("../src/lib/analytics.ts");
 const { activeFor, NAV_TITLE } = await import("../src/dashboard/shell/shellContext.ts");
-const { pickedIds, PICKER_MAX, PICKER_SCOPE } = await import("../src/dashboard/storage/googlePicker.ts");
+const { pickedIds, pickAnswer, leftOutText, isGoogleFormat, PICKER_MAX, PICKER_SCOPE } = await import("../src/dashboard/storage/googlePicker.ts");
+const store = await import("../src/dashboard/storage/driveStore.ts");
 import type { StorageRow } from "../src/lib/driveModel.ts";
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -256,10 +257,13 @@ test("row words: also in, place, sizes, quota, when, count line, initials", () =
   assert.equal(M.whenText(new Date(2026, 9, 2).toISOString(), now), "2 Oct");
   assert.equal(M.whenText(new Date(2025, 9, 2).toISOString(), now), "2 Oct 2025");
   assert.equal(M.whenText(null, now), "");
-  assert.equal(M.countText(10, 412, false, true), "Showing 10 of 412 files");
-  assert.equal(M.countText(60, 50, false, false), "Showing 60 files", "never a total smaller than the list");
-  assert.equal(M.countText(1, 412, true, false), "1 file matches");
-  assert.equal(M.countText(50, 412, true, true), "More than 50 files match");
+  // No "of T": summary totals count shared-now files only, the list also holds stopped / gone / old rows (wave 15 #12).
+  assert.equal(M.countText(10, false, true), "Showing 10 files so far");
+  assert.equal(M.countText(60, false, false), "Showing 60 files");
+  assert.equal(M.countText(1, false, false), "Showing 1 file");
+  assert.equal(M.countText(0, false, false), "");
+  assert.equal(M.countText(1, true, false), "1 file matches");
+  assert.equal(M.countText(50, true, true), "More than 50 files match");
   assert.equal(M.initialsOf("Karan Malhotra"), "KM");
   assert.equal(M.initialsOf(""), "?");
 });
@@ -469,4 +473,163 @@ test("privacy: the Google Drive section with Google's Limited Use line, marked f
   assert.equal(sum.part?.heading, "Google Drive");
   assert.equal(sum.part?.points.length, 7, "board SiteLegal: 7 points");
   assert.match(sum.part!.points[6], /Limited Use requirements/);
+});
+
+// ---- wave 15 fixer (web-drive-a review findings) ----
+
+test("#1 Picker: Google Docs / Sheets / Slides are left out and named, so one Doc never fails the whole import", () => {
+  const answer = pickAnswer({
+    docs: [
+      { id: "1PdfFile_AA", name: "Quote.pdf", mimeType: "application/pdf" },
+      { id: "1GoogleDoc_B", name: "Brief", mimeType: "application/vnd.google-apps.document" },
+      { id: "1Sheet_CCCC", name: "Budget", mimeType: "application/vnd.google-apps.spreadsheet" },
+      { id: "1Photo_DDDD", name: "site.jpg", mimeType: "image/jpeg" },
+      { id: "1Folder_EEE", name: "Old", mimeType: "application/vnd.google-apps.folder" },
+    ],
+  });
+  assert.deepEqual(answer.ids, ["1PdfFile_AA", "1Photo_DDDD"], "only files with bytes go to import-drive");
+  assert.deepEqual(answer.left, ["Brief", "Budget", "Old"]);
+  assert.deepEqual(pickedIds({ docs: [{ id: "1GoogleDoc_B", mimeType: "application/vnd.google-apps.presentation" }] }), []);
+  assert.equal(isGoogleFormat("application/vnd.google-apps.form"), true);
+  assert.equal(isGoogleFormat("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), false);
+  assert.equal(isGoogleFormat(undefined), false, "no mimeType from Google: sent as before (the server decides)");
+  assert.match(leftOutText(["Brief", "Budget"]), /^Left out: Brief, Budget\. Google Docs, Sheets and Slides can’t be added\./);
+  assert.match(leftOutText(["a", "b", "c", "d", "e"]), /^Left out: a, b, c and 2 more\./);
+  assert.equal(leftOutText([]), "");
+  const page = src("dashboard/storage/StoragePage.tsx");
+  assert.match(page, /if \(!picked\.ids\.length\) \{\s*if \(left\.length\) setTargetErr\(`Nothing was added\. \$\{leftOutText\(left\)\}`\);/);
+});
+
+const status = (email: string) => ({ ...M.parseDriveStatus({ enabled: true, state: "connected", google_email: email }) });
+
+test("#2/#11 drive status: a failed load is kept as an error (Retry), the next good answer clears it", async () => {
+  let fail = true;
+  let calls = 0;
+  store.resetDriveStoreForTests(async () => {
+    calls++;
+    if (fail) throw new ApiError("server", 500, "Something went wrong on our side.");
+    return status("a@kitecrest.in");
+  });
+  await store.keyDriveStatus("7");
+  assert.equal(store.currentDriveStatus(), undefined, "still unknown");
+  assert.ok(store.driveStatusError() instanceof ApiError, "the failure is kept for the page");
+  // the same owner keyed again (shell re-render) retries because the last try failed
+  fail = false;
+  await store.keyDriveStatus("7");
+  assert.equal(calls, 2);
+  assert.equal((store.currentDriveStatus() as { google_email: string }).google_email, "a@kitecrest.in");
+  assert.equal(store.driveStatusError(), undefined, "a good answer clears the error");
+  // known and fine: keying again loads nothing
+  assert.equal(store.keyDriveStatus("7"), null);
+  // a later failure keeps the known status on screen, with the error beside it
+  fail = true;
+  await store.refreshDriveStatus();
+  assert.equal((store.currentDriveStatus() as { google_email: string }).google_email, "a@kitecrest.in");
+  assert.ok(store.driveStatusError());
+  const page = src("dashboard/storage/StoragePage.tsx");
+  const drivePage = src("dashboard/storage/DrivePage.tsx");
+  for (const p of [page, drivePage]) {
+    assert.match(p, /statusError !== undefined \? \(/, "ErrorBlock instead of a skeleton that never ends");
+    assert.match(p, /onRetry=\{\(\) => void reloadStatus\(\)\}/);
+    assert.match(p, /useDriveStatusPoll\(60_000\)/, "status refetched with the 60 s poll");
+  }
+  assert.match(src("dashboard/storage/driveStore.ts"), /addEventListener\("focus", again\)/, "retried on focus");
+  store.resetDriveStoreForTests();
+});
+
+test("#15 drive status: an answer for an owner who signed out never shows for the next owner", async () => {
+  const waits: Array<(s: unknown) => void> = [];
+  store.resetDriveStoreForTests(() => new Promise((resolve) => waits.push(resolve as (s: unknown) => void)));
+  const first = store.keyDriveStatus("1");
+  // a second refresh for the same owner reuses the request in flight
+  const again = store.refreshDriveStatus();
+  assert.equal(waits.length, 1);
+  void again;
+  // owner 2 signs in while owner 1's GET /api/drive/ is still loading: a NEW request, not owner 1's
+  const second = store.keyDriveStatus("2");
+  assert.equal(waits.length, 2, "owner 2 does not reuse owner 1's request");
+  assert.equal(store.currentDriveStatus(), undefined);
+  waits[0](status("owner1@old.in"));
+  await first;
+  assert.equal(store.currentDriveStatus(), undefined, "owner 1's answer is dropped");
+  waits[1](status("owner2@new.in"));
+  await second;
+  assert.equal((store.currentDriveStatus() as { google_email: string }).google_email, "owner2@new.in");
+  store.resetDriveStoreForTests();
+});
+
+test("#4/#8/#13 peek: a 404 is the neutral 'step has ended' card; other failures keep Connect off with a Retry", async () => {
+  const e404 = new ApiError("not_found", 404, "x", {}, null, { code: "not_your_pending", detail: "x" });
+  assert.deepEqual(api.peekFailure(e404), { end: "ended" });
+  assert.deepEqual(api.peekFailure(new ApiError("not_found", 404, "x")), { end: "ended" });
+  assert.deepEqual(api.peekFailure(new ApiError("validation", 400, "x", {}, null, { code: "pending_expired" })), { end: "expired" });
+  assert.deepEqual(api.peekFailure(new ApiError("server", 503, "x", {}, null, { code: "drive_off" })), { end: "drive_off" });
+  assert.deepEqual(api.peekFailure(new ApiError("server", 500, "x")), { retry: true });
+  assert.deepEqual(api.peekFailure(new ApiError("rate_limited", 429, "x", {}, 30)), { retry: true });
+  assert.deepEqual(api.peekFailure(new TypeError("Failed to fetch")), { retry: true });
+  const ended = M.connectErrorCard("ended");
+  assert.equal(ended.title, "This step has ended");
+  assert.equal(ended.retry, "Start again");
+  assert.equal(ended.tone, "grey");
+  assert.ok(!/another Zinwe account|safety/i.test(ended.title + ended.text + ended.quiet), "no false security warning");
+  assert.equal(M.connectErrorCard("not_your_pending").title, "This step was started from another Zinwe account", "kept for finish's 403");
+  const cards = src("dashboard/storage/ConnectCards.tsx");
+  assert.match(cards, /disabled=\{busy \|\| !email\}/, "Connect needs the peeked email");
+  assert.match(cards, /onClick=\{retryPeek\}/);
+  assert.ok(!cards.includes("Connect this Google account to"), "never asks to bind an account it doesn't name");
+});
+
+test("#5 Show 50 more: a page for an old filter never joins the new filter's list", () => {
+  const row = (id: string) => ({ file: { id } }) as unknown as StorageRow;
+  const l = { key: "B", rows: [row("b1")], next: "C2", loadingMore: true, tick: 1 };
+  assert.equal(M.appendPage(l, "A", { results: [row("a2")], next_cursor: "A3" }), l, "dropped: filters changed");
+  const same = M.appendPage(l, "B", { results: [row("b1"), row("b2")], next_cursor: null });
+  assert.deepEqual(same.rows.map((r) => r.file.id), ["b1", "b2"], "appended without duplicates");
+  assert.equal(same.next, null);
+  assert.equal(same.loadingMore, false);
+  assert.equal(same.tick, 1, "other fields kept");
+});
+
+test("#6 import then attach: a refusal part way reports n of m and retries only the rest", async () => {
+  const seen: string[] = [];
+  const res = await api.attachEach(["n1", "n2", "n3", "n4"], async (id) => {
+    seen.push(id);
+    if (id === "n3") throw new ApiError("validation", 400, "A task can hold up to 20 files.");
+  });
+  assert.deepEqual(res.done, ["n1", "n2"]);
+  assert.deepEqual(res.left, ["n3", "n4"]);
+  assert.ok(res.error instanceof ApiError);
+  assert.deepEqual(seen, ["n1", "n2", "n3"], "stops at the first refusal");
+  const ok = await api.attachEach(["n3", "n4"], async () => undefined);
+  assert.deepEqual(ok, { done: ["n3", "n4"], left: [], error: undefined });
+  assert.equal(api.sameTarget({ kind: "task", id: 4, name: "a" }, { kind: "task", id: 4, name: "b" }), true);
+  assert.equal(api.sameTarget({ kind: "task", id: 4, name: "a" }, { kind: "group", id: 4, name: "a" }), false);
+  const page = src("dashboard/storage/StoragePage.tsx");
+  assert.match(page, /if \(leftover && sameTarget\(leftover\.target, t\)\) \{\s*ids = leftover\.ids;/, "retry attaches the rest, no second import");
+  assert.match(page, /\$\{added\} of \$\{total\}/);
+});
+
+test("#7 the State filter offers Gone (contract v18 §3.9.3 state=gone)", () => {
+  const page = src("dashboard/storage/StoragePage.tsx");
+  assert.match(page, /<option value="gone">Gone<\/option>/);
+  const f = { ...M.EMPTY_FILTERS, state: "gone" as const };
+  assert.equal(M.storageQuery(f, new Date(2026, 11, 23)).state, "gone");
+});
+
+test("#3/#10 privacy: the record line names the small preview picture the server keeps", async () => {
+  const { legalDoc } = await import("../src/content/legal.ts");
+  const { POLICY_SUMMARIES } = await import("../src/content/site/legalSummary.ts");
+  const drive = legalDoc("privacy")!.sections.find((s) => s.heading === "Google Drive")!;
+  assert.ok(JSON.stringify(drive.blocks).includes("and a small preview picture when the file has one"));
+  assert.ok(JSON.stringify(drive.blocks).includes("do not keep the file itself"));
+  const part = POLICY_SUMMARIES.find((p) => p.id === "privacy")!.part!;
+  assert.match(part.points[1], /and a small preview picture when the file has one/);
+  assert.match(part.points[1], /do not keep the file itself/);
+});
+
+test("#14 board DashStorage: search on its own row, no pill dot, orange Storage crumb", () => {
+  const css = src("styles/dash13/storage.css");
+  assert.match(css, /\.zst \.st-bar \.st-search \{ flex: 1 1 100%; \}/);
+  assert.match(css, /\.zst \.st-pill::before \{ content: none; display: none; \}/);
+  assert.match(css, /\.zst \.st-crumb \{[^}]*color: #A84505;/);
 });

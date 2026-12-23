@@ -403,6 +403,15 @@ const CARDS: Record<string, ConnectErrorCard> = {
     tone: "grey",
     tick: false,
   },
+  ended: {
+    key: "ended",
+    title: "This step has ended",
+    text: "Connecting has to be finished in 10 minutes, once. This step ran out or was already used, so nothing new was connected here.",
+    quiet: "Check your Storage page, or start again. It takes about a minute.",
+    retry: "Start again",
+    tone: "grey",
+    tick: false,
+  },
   not_your_pending: {
     key: "not_your_pending",
     title: "This step was started from another Zinwe account",
@@ -422,6 +431,7 @@ export function connectErrorCard(code: string | null | undefined): ConnectErrorC
     case "off":
     case "not_your_pending":
     case "google_error":
+    case "ended":
       return CARDS[code];
     case "expired":
     case "pending_expired":
@@ -735,15 +745,32 @@ export function initialsOf(name: string): string {
   return ((parts[0][0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1][0] ?? "") : "")).toUpperCase();
 }
 
-/** "Showing 10 of 412 files" / "3 files match" (board). `more` = the server has another page. */
-export function countText(shown: number, total: number | null, filtered: boolean, more: boolean): string {
+/**
+ * "Showing 10 files so far" / "3 files match" (board DashStorage draws "Showing 10 of 412 files"). No total: the
+ * summary's `totals` count only files shared now (`state` ok, z_drive/storage.summary), while the unfiltered list
+ * also holds stopped, gone and old rows, so "of T" would undercount. `more` = the server has another page.
+ */
+export function countText(shown: number, filtered: boolean, more: boolean): string {
   if (filtered) {
     if (more) return `More than ${shown} files match`;
     return `${shown} ${shown === 1 ? "file matches" : "files match"}`;
   }
   if (shown === 0) return "";
-  if (total !== null && total >= shown) return `Showing ${shown} of ${total} ${total === 1 ? "file" : "files"}`;
   return `Showing ${shown} ${shown === 1 ? "file" : "files"}${more ? " so far" : ""}`;
+}
+
+/**
+ * "Show 50 more": add a page to the list it was asked for. When the filters changed while it loaded (`l.key` is now
+ * another query), the page is dropped, so rows of the old filter never join the new one.
+ */
+export function appendPage<L extends { key: string; rows: StorageRow[]; next: string | null; loadingMore: boolean }>(
+  l: L,
+  forKey: string,
+  page: { results: StorageRow[]; next_cursor: string | null },
+): L {
+  if (l.key !== forKey) return l;
+  const seen = new Set(l.rows.map((r) => r.file.id));
+  return { ...l, rows: [...l.rows, ...page.results.filter((r) => !seen.has(r.file.id))], next: page.next_cursor, loadingMore: false };
 }
 
 export function quotaText(q: { limit: number | null; usage: number }): { pct: number | null; text: string } {

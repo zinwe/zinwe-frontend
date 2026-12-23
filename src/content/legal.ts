@@ -156,14 +156,15 @@ const PRIVACY: LegalDoc = {
     },
     {
       // v1.8 LEGAL-01 (spec v18 ST1): REVIEW PENDING (LG1/LG7). Lawyer review before it goes live with R4; the
-      // version and "last updated" date are set at release (LEGAL-06), not here.
+      // version and "last updated" date are set at release (LEGAL-06), not here. The record line names the preview
+      // picture the server keeps for Drive files (ChatFile.thumb, at most 40 KB), so the text matches what is stored.
       heading: "Google Drive",
       blocks: [
         "If your company connects Google Drive, this is what Zinwe can and cannot see there.",
         {
           list: [
             "Connecting Google Drive is the owner's choice, and it can be disconnected at any time on the Storage page. Zinwe asks Google for two things only: the email address of the Google account you connect, so you can see which account it is, and access to the files Zinwe itself saves in your Drive and the files you pick. Zinwe cannot see or list anything else in your Drive.",
-            "Files your team sends are saved in a folder named \"Zinwe\" in the company's Google Drive. They are the company's files, in the company's account. Zinwe keeps a record of each file (name, size, who sent it and where) so it can be found and opened. Zinwe's servers do not keep the file.",
+            "Files your team sends are saved in a folder named \"Zinwe\" in the company's Google Drive. They are the company's files, in the company's account. Zinwe keeps a record of each file (name, size, who sent it and where), and a small preview picture when the file has one (a photo, for example), so it can be found and opened. Zinwe's servers do not keep the file itself.",
             "A file sent to Drive stays in the company's Drive after someone stops sharing it in Zinwe. \"Stop sharing\" closes it in Zinwe. Deleting it from Drive is a separate step that only the owner can take.",
             "Files first shared in a direct chat between two team members, or on a private task, are never sent to Drive. They stay on the sender's PC, and the owner cannot open them.",
             "When someone opens a Drive file in Zinwe, it passes through Zinwe's servers in memory only and is never saved there. Zinwe never shares a Drive file with another Google account and never makes a public link.",

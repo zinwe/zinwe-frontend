@@ -23,6 +23,8 @@ interface TokenClient {
 }
 interface PickerDoc {
   id?: string;
+  name?: string;
+  mimeType?: string;
 }
 interface PickerData {
   action?: string;
@@ -107,11 +109,12 @@ export function preparePicker(): Promise<void> {
 }
 
 /**
- * Ask Google for a short `drive.file` token for this browser, then show the Picker. → the picked Drive file ids
- * ([] when the owner cancels). The token is dropped when this returns (never stored, never sent to Zinwe).
+ * Ask Google for a short `drive.file` token for this browser, then show the Picker. → the picked Drive file ids and
+ * the names of picked Google Docs / Sheets / Slides that were left out (empty when the owner cancels). The token is
+ * dropped when this returns (never stored, never sent to Zinwe).
  */
-export async function pickDriveFiles(cfg: DrivePicker, loginHint: string | null): Promise<string[]> {
-  if (!cfg.enabled) return [];
+export async function pickDriveFiles(cfg: DrivePicker, loginHint: string | null): Promise<PickAnswer> {
+  if (!cfg.enabled) return { ids: [], left: [] };
   await preparePicker();
   const google = (window as GoogleWindow).google;
   if (!google?.accounts?.oauth2 || !google.picker) throw new Error("Google's file picker couldn't load. Try again.");
@@ -125,7 +128,7 @@ export async function pickDriveFiles(cfg: DrivePicker, loginHint: string | null)
     });
     client.requestAccessToken({ prompt: "" });
   });
-  return new Promise<string[]>((resolve) => {
+  return new Promise<PickAnswer>((resolve) => {
     const view = new google.picker.DocsView(google.picker.ViewId.DOCS);
     view.setIncludeFolders(false);
     view.setSelectFolderEnabled(false);
@@ -139,9 +142,9 @@ export async function pickDriveFiles(cfg: DrivePicker, loginHint: string | null)
       .setTitle("Pick files to add to Zinwe")
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) {
-          resolve(pickedIds(data));
+          resolve(pickAnswer(data));
         } else if (data.action === google.picker.Action.CANCEL) {
-          resolve([]);
+          resolve({ ids: [], left: [] });
         }
       })
       .build();
@@ -149,12 +152,46 @@ export async function pickDriveFiles(cfg: DrivePicker, loginHint: string | null)
   });
 }
 
-/** The ids in a Picker answer (unique, at most 20). Exported for tests. */
-export function pickedIds(data: { docs?: Array<{ id?: unknown }> }): string[] {
-  const out: string[] = [];
+export interface PickAnswer {
+  /** Drive file ids to send to import-drive (unique, at most 20). */
+  ids: string[];
+  /** Names of picked files Zinwe can't add (Google Docs, Sheets, Slides, folders: no bytes to download). */
+  left: string[];
+}
+
+/**
+ * Google's own formats (Docs, Sheets, Slides, Forms …) and folders have no bytes to download, and be-drive refuses
+ * them (`_picked`: every `application/vnd.google-apps.*`). import-drive is all or nothing, so one of them in the pick
+ * would fail the whole batch with `not_picked`; they are left out here and named to the owner instead.
+ */
+export function isGoogleFormat(mimeType: unknown): boolean {
+  return typeof mimeType === "string" && mimeType.startsWith("application/vnd.google-apps.");
+}
+
+/** A Picker answer → the ids to import and the names left out. Exported for tests. */
+export function pickAnswer(data: { docs?: Array<{ id?: unknown; name?: unknown; mimeType?: unknown }> }): PickAnswer {
+  const ids: string[] = [];
+  const left: string[] = [];
   for (const d of data.docs ?? []) {
-    if (typeof d.id === "string" && /^[A-Za-z0-9_-]{5,200}$/.test(d.id) && !out.includes(d.id)) out.push(d.id);
-    if (out.length >= PICKER_MAX) break;
+    if (typeof d.id !== "string" || !/^[A-Za-z0-9_-]{5,200}$/.test(d.id)) continue;
+    if (isGoogleFormat(d.mimeType)) {
+      const name = typeof d.name === "string" && d.name.trim() ? d.name.trim() : "A Google Docs file";
+      if (!left.includes(name)) left.push(name);
+      continue;
+    }
+    if (!ids.includes(d.id) && ids.length < PICKER_MAX) ids.push(d.id);
   }
-  return out;
+  return { ids, left };
+}
+
+/** The ids in a Picker answer (unique, at most 20, Google formats left out). Exported for tests. */
+export function pickedIds(data: { docs?: Array<{ id?: unknown; mimeType?: unknown }> }): string[] {
+  return pickAnswer(data).ids;
+}
+
+/** The owner-facing line for files left out of a pick. */
+export function leftOutText(left: readonly string[]): string {
+  if (!left.length) return "";
+  const names = left.length <= 3 ? left.join(", ") : `${left.slice(0, 3).join(", ")} and ${left.length - 3} more`;
+  return `Left out: ${names}. Google Docs, Sheets and Slides can’t be added. Download one from Google Drive as a PDF or Office file, then pick that.`;
 }

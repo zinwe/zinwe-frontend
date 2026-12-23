@@ -5,6 +5,8 @@ import { usePageMeta } from "../../hooks/usePageMeta";
 import { errorCode, errorDetail, errorMessage, fetchThumb, getFileTicket, nativeDownload } from "../../lib/api";
 import {
   alsoInText,
+  appendPage,
+  attachEach,
   attachImported,
   bulkMoveText,
   canMoveRow,
@@ -21,6 +23,7 @@ import {
   onConnectedDrive,
   placeText,
   quotaText,
+  sameTarget,
   shareDriveFile,
   sizeText,
   startDriveConnect,
@@ -44,8 +47,8 @@ import { ErrorBlock, Sk, SkRows, SkTiles, Spinner, ZToast } from "../ui/States";
 import { ZIcon, type IconName } from "../ui/ZIcon";
 import { useResource } from "../useResource";
 import { ConnectErrorCardView, DoneCard, FinishCard } from "./ConnectCards";
-import { useDriveStatus } from "./driveStore";
-import { pickDriveFiles, preparePicker } from "./googlePicker";
+import { useDriveStatus, useDriveStatusPoll } from "./driveStore";
+import { leftOutText, pickDriveFiles, preparePicker } from "./googlePicker";
 import { StModal } from "./StModal";
 import { TargetSheet, type TargetMode } from "./TargetSheet";
 import "../../styles/dash13/storage.css";
@@ -66,7 +69,8 @@ type Flow = { kind: "done"; status: DriveStatus } | { kind: "error"; code: strin
 /** /app/storage (FILE-03, boards DashStorage + DashPhoneStorage; the return from Google: DashDriveConnect). */
 export default function StoragePage(): ReactElement {
   usePageMeta({ title: "Storage — Zinwe", description: LEDE, noindex: true });
-  const { status } = useDriveStatus();
+  const { status, error: statusError, reload: reloadStatus } = useDriveStatus();
+  useDriveStatusPoll(60_000);
   const { account } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -141,7 +145,13 @@ export default function StoragePage(): ReactElement {
       {status === undefined ? (
         <>
           <PageHead title="Storage" lede={LEDE} />
-          <SkTiles count={3} label="Loading storage" />
+          {statusError !== undefined ? (
+            <div className="z-card">
+              <ErrorBlock title="We couldn't load Storage" message={errorMessage(statusError)} onRetry={() => void reloadStatus()} />
+            </div>
+          ) : (
+            <SkTiles count={3} label="Loading storage" />
+          )}
         </>
       ) : (
         <StorageMain status={status} starting={starting} onConnect={() => void startConnect()} setToast={setToast} />
@@ -230,15 +240,15 @@ function StorageMain({
   };
   const loadMore = async () => {
     if (!list.next) return;
+    // The page answers this query only: if the filters change while it loads, it is dropped (appendPage).
+    const forKey = queryKey;
+    const cursor = list.next;
     setList((l) => ({ ...l, loadingMore: true }));
     try {
-      const page = await listStorageFiles(storageQuery(filters, new Date(now), list.next));
-      setList((l) => {
-        const seen = new Set(l.rows.map((r) => r.file.id));
-        return { ...l, rows: [...l.rows, ...page.results.filter((r) => !seen.has(r.file.id))], next: page.next_cursor, loadingMore: false };
-      });
+      const page = await listStorageFiles({ ...(JSON.parse(forKey) as Record<string, string>), cursor });
+      setList((l) => appendPage(l, forKey, page));
     } catch (e) {
-      setList((l) => ({ ...l, loadingMore: false }));
+      setList((l) => (l.key === forKey ? { ...l, loadingMore: false } : l));
       setToast(errorMessage(e));
     }
   };
@@ -354,10 +364,14 @@ function StorageMain({
 
   // --- share / import target sheet ---
   const [target, setTarget] = useState<null | { mode: TargetMode; purpose: "share" | "import" }>(null);
+  // Imported files not attached yet after a failure part way (L38 cap, network): tapping the same place again
+  // attaches only these, without a second import (which would add copies of the ones already attached).
+  const [leftover, setLeftover] = useState<null | { target: ShareTarget; ids: string[]; total: number }>(null);
   const [targetBusy, setTargetBusy] = useState(false);
   const [targetErr, setTargetErr] = useState("");
   const openTarget = (mode: TargetMode, purpose: "share" | "import") => {
     setTargetErr("");
+    setLeftover(null);
     setTarget({ mode, purpose });
     if (purpose === "import") void preparePicker().catch(() => undefined);
   };
@@ -372,16 +386,39 @@ function StorageMain({
         setToast(`Sent to ${t.kind === "admin" ? `your chat with ${t.name}` : t.name}.`);
         reloadAll();
       } else if (target.purpose === "import") {
-        const picked = await pickDriveFiles(status.picker, status.google_email);
-        if (!picked.length) {
-          setTarget(null);
+        const where = t.kind === "admin" ? `your chat with ${t.name}` : t.name;
+        let ids: string[];
+        let total: number;
+        let left: string[] = [];
+        if (leftover && sameTarget(leftover.target, t)) {
+          ids = leftover.ids;
+          total = leftover.total;
+        } else {
+          setLeftover(null);
+          const picked = await pickDriveFiles(status.picker, status.google_email);
+          left = picked.left;
+          if (!picked.ids.length) {
+            if (left.length) setTargetErr(`Nothing was added. ${leftOutText(left)}`);
+            else setTarget(null);
+            return;
+          }
+          ids = await importFromDrive(picked.ids, t);
+          total = ids.length;
+          setImported((s) => new Set([...s, ...ids]));
+        }
+        const res = await attachEach(ids, (id) => attachImported(t, id));
+        if (res.left.length) {
+          const added = total - res.left.length;
+          setLeftover({ target: t, ids: res.left, total });
+          if (added > 0) reloadAll();
+          setTargetErr(
+            `${added} of ${total} ${total === 1 ? "file was" : "files were"} added to ${where}. ${errorDetail(res.error) || errorMessage(res.error)} Tap ${t.name} again to add the other ${res.left.length}.`,
+          );
           return;
         }
-        const ids = await importFromDrive(picked, t);
-        for (const id of ids) await attachImported(t, id);
-        setImported((s) => new Set([...s, ...ids]));
+        setLeftover(null);
         setTarget(null);
-        setToast(`${ids.length} ${ids.length === 1 ? "file" : "files"} added to ${t.kind === "admin" ? `your chat with ${t.name}` : t.name}.`);
+        setToast(`${total} ${total === 1 ? "file" : "files"} added to ${where}.${left.length ? ` ${leftOutText(left)}` : ""}`);
         reloadAll();
       }
     } catch (e) {
@@ -498,6 +535,7 @@ function StorageMain({
               <option value="ok">Shared now</option>
               <option value="stopped">Stopped</option>
               <option value="old">Past 30 days</option>
+              <option value="gone">Gone</option>
             </select>
             <select className="z-in st-sel" aria-label="Dates" value={filters.when} onChange={(e) => setF("when", e.target.value)}>
               <option value="">Any date</option>
@@ -519,7 +557,7 @@ function StorageMain({
           </div>
 
           <div className="st-meta">
-            <span aria-live="polite">{firstLoad ? "" : countText(list.rows.length, s ? s.totals.files : null, filtered, !!list.next)}</span>
+            <span aria-live="polite">{firstLoad ? "" : countText(list.rows.length, filtered, !!list.next)}</span>
             {filtered ? (
               <button type="button" className="st-link" onClick={clear}>
                 Clear search and filters
@@ -669,7 +707,11 @@ function StorageMain({
         busy={targetBusy}
         error={targetErr}
         onPick={(t) => void onPickTarget(t)}
-        onClose={() => (targetBusy ? undefined : setTarget(null))}
+        onClose={() => {
+          if (targetBusy) return;
+          setTarget(null);
+          setLeftover(null);
+        }}
       />
       ) : null}
     </>

@@ -28,10 +28,10 @@ import {
   type StorageSummary,
 } from "../../lib/api/drive";
 import { PageHead } from "../shell/PageHead";
-import { SkTiles, Spinner, ZToast } from "../ui/States";
+import { ErrorBlock, SkTiles, Spinner, ZToast } from "../ui/States";
 import { ZIcon } from "../ui/ZIcon";
 import { useResource } from "../useResource";
-import { setDriveStatus, useDriveStatus } from "./driveStore";
+import { setDriveStatus, useDriveStatus, useDriveStatusPoll } from "./driveStore";
 import { StModal } from "./StModal";
 import "../../styles/dash13/storage.css";
 
@@ -47,7 +47,8 @@ const STATE_PILL: Record<DriveStatus["state"], { tone: string; text: string }> =
 /** /app/storage/drive (FILE-02 + FILE-01 disconnect; board DashStorageDrive). */
 export default function DrivePage(): ReactElement {
   usePageMeta({ title: "Google Drive and upload rules — Zinwe", description: "Which Google Drive holds your team’s files, and which new files go there.", noindex: true });
-  const { status } = useDriveStatus();
+  const { status, error: statusError, reload: reloadStatus } = useDriveStatus();
+  useDriveStatusPoll(60_000);
   const summaryLoad = useCallback((signal: AbortSignal) => loadStorageSummary(signal), []);
   const summary = useResource<StorageSummary>(summaryLoad);
   const [toast, setToast] = useState("");
@@ -66,7 +67,13 @@ export default function DrivePage(): ReactElement {
         lede="Which Google Drive holds your team’s files, and which new files go there."
       />
       {status === undefined ? (
-        <SkTiles count={2} label="Loading Google Drive" />
+        statusError !== undefined ? (
+          <div className="z-card">
+            <ErrorBlock title="We couldn't load Google Drive" message={errorMessage(statusError)} onRetry={() => void reloadStatus()} />
+          </div>
+        ) : (
+          <SkTiles count={2} label="Loading Google Drive" />
+        )
       ) : status.state === "never" ? (
         <Navigate to="/app/storage" replace />
       ) : (

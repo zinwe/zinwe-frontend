@@ -19,6 +19,7 @@ import {
   type StorageRow,
   type StorageSummary,
 } from "../driveModel";
+import { errorCode } from "./errors";
 import { ApiError, authedRequest } from "./http";
 
 export * from "../driveModel";
@@ -46,6 +47,22 @@ export async function startDriveConnect(): Promise<string> {
 export async function peekDriveConnect(pending: string, signal?: AbortSignal): Promise<string | null> {
   const answer = await authedRequest<{ google_email?: unknown }>("/api/drive/connect/peek/", { method: "POST", body: { pending }, signal });
   return typeof answer?.google_email === "string" && answer.google_email ? answer.google_email : null;
+}
+
+/**
+ * What a failed `peek` means for the finish card. The server answers the SAME 404 `not_your_pending` for another
+ * owner's step and for this owner's own step that ran out, was already finished (a second tab) or was wiped (C48(a)
+ * hides which), so a 404 gets the neutral "This step has ended" card, never the "another Zinwe account" warning
+ * (that one stays for finish's 403). Drive switched off ends the step too. Anything else (5xx, 429, network) is
+ * "retry": the card can't name the Google account, so Connect stays off until a peek succeeds (v18 §3.3).
+ */
+export function peekFailure(e: unknown): { end: string } | { retry: true } {
+  const code = errorCode(e);
+  const status = (e as { status?: number } | null)?.status;
+  if (code === "not_your_pending" || status === 404) return { end: "ended" };
+  if (code === "pending_expired") return { end: "expired" };
+  if (code === "drive_off" || code === "off") return { end: code };
+  return { retry: true };
 }
 
 /** POST /api/drive/connect/finish/ {pending} → DriveStatus. Only ever called from the owner's tap on Connect. */
@@ -128,6 +145,28 @@ export async function shareDriveFile(target: ShareTarget, fileRef: string, capti
   } else {
     await authedRequest<unknown>(`/api/tasks/${target.id}/attachments/`, { method: "POST", body: { file_ref: fileRef } });
   }
+}
+
+/** The same chat or task (kind + id). */
+export function sameTarget(a: ShareTarget, b: ShareTarget): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
+/**
+ * Attach imported files one after another; stops at the first refusal. → the ids attached, the ids still to attach
+ * (the failed one first) and that refusal, so the page can say "2 of 5 added" and retry only the rest.
+ */
+export async function attachEach(ids: readonly string[], attach: (id: string) => Promise<void>): Promise<{ done: string[]; left: string[]; error: unknown }> {
+  const done: string[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    try {
+      await attach(ids[i]);
+      done.push(ids[i]);
+    } catch (error) {
+      return { done, left: ids.slice(i), error };
+    }
+  }
+  return { done, left: [], error: undefined };
 }
 
 /** Attach a file registered for this target (an import: `file_id`, not `file_ref`). */

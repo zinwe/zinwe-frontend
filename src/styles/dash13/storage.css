@@ -16,6 +16,8 @@
 .zst .st-pill[data-tone="ok"] { background: #E3F4EA; color: #17663F; }
 .zst .st-pill[data-tone="work"] { background: #FDEBDC; color: #8A3A04; }
 .zst .st-pill[data-tone="red"] { background: #FCE8E4; color: #B02E18; }
+/* portal.css draws a dot before every .st-pill; the Storage boards have none. */
+.zst .st-pill::before { content: none; display: none; }
 .zst .z-in { width: 100%; height: 40px; border-radius: 10px; border: 1px solid #D4D4D4; background: #fff; padding: 0 12px; font-size: 14px; color: var(--st-ink); font-family: inherit; }
 .zst .z-in::placeholder { color: #737373; }
 .zst select.z-in { padding-right: 8px; }
@@ -83,8 +85,9 @@
 .zst .st-meter { height: 8px; border-radius: 999px; background: #EEEEEE; margin: 12px 0 8px; overflow: hidden; }
 .zst .st-meter i { display: block; height: 100%; background: var(--st-ink); border-radius: 999px; }
 .zst .st-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; }
-.zst .st-bar .st-search { flex: 1 1 220px; }
-.zst .st-sel { width: auto; flex: 1 1 118px; min-width: 0; }
+/* Board DashStorage: the search box has its own full-width row, the six selects share the row under it. */
+.zst .st-bar .st-search { flex: 1 1 100%; }
+.zst .st-sel { width: auto; flex: 1 1 0; min-width: 140px; }
 .zst .st-dates { display: flex; gap: 8px; flex: 1 1 100%; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--st-mute); }
 .zst .st-dates .z-in { width: 170px; }
 .zst .st-meta { display: flex; align-items: center; gap: 12px; min-height: 40px; font-size: 13px; color: var(--st-mute); padding: 0 4px; }
@@ -178,7 +181,7 @@
 .zst .sd-ok { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: #17663F; }
 .zst .sd-bad { font-size: 13.5px; color: #B02E18; }
 .zst-ov .sd-list { margin: 12px 0 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #404040; }
-.zst .st-crumb { text-transform: none; letter-spacing: 0; display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--st-ink2); text-decoration: none; margin-bottom: 2px; }
+.zst .st-crumb { text-transform: none; letter-spacing: 0; display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #A84505; text-decoration: none; margin-bottom: 2px; }
 .zst .st-crumb:hover { text-decoration: underline; }
 
 /* DashDriveConnect */
@@ -205,6 +208,8 @@
 .zst .dc-f { display: flex; justify-content: flex-end; gap: 8px; width: 100%; margin-top: 8px; flex-wrap: wrap; }
 .zst .dc-foot { font-size: 13px; color: var(--st-mute); margin: 0; }
 .zst .dc-err { font-size: 13.5px; color: #B02E18; margin: 0; }
+.zst .dc-peek { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
+.zst .dc-peek .dc-err { flex: 1 1 240px; }
 .zst .dc-sk { display: block; height: 22px; width: 80%; border-radius: 8px; background: #F0F0F0; }
 
 @media (max-width: 1180px) {
@@ -225,7 +230,7 @@
   .zst .st-tile { min-height: 0; padding: 12px; }
   .zst .st-quota { grid-column: 1 / -1; }
   .zst .st-bar { padding: 10px; flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; border-radius: 0; border-left: 0; border-right: 0; }
-  .zst .st-sel { flex: none; width: auto; }
+  .zst .st-sel { flex: none; width: auto; min-width: 0; }
   .zst .st-dates { flex: none; flex-wrap: nowrap; }
   .zst .st-dates .z-in { width: 150px; }
   .zst .st-hd { display: none; }

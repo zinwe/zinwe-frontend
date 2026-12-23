@@ -6,6 +6,7 @@ import {
   connectErrorCard,
   finishDriveConnect,
   peekDriveConnect,
+  peekFailure,
   rowsFromRules,
   ruleSentence,
   type DriveStatus,
@@ -25,6 +26,7 @@ function session(): Storage | null {
 /** The finish refusals that end the step (everything else keeps the Connect button for another tap). */
 const ENDING = new Set(["pending_expired", "not_your_pending", "drive_off", "off"]);
 
+
 /**
  * Board DashDriveConnect "Confirm here" (C48(a), v18 §3.3 step 3): the Google account comes from `peek` (which
  * consumes nothing); only the owner's tap on Connect calls `finish`. Nothing is connected before that tap.
@@ -40,24 +42,44 @@ export function FinishCard({
   onError: (code: string) => void;
   onDone: (status: DriveStatus) => void;
 }): ReactElement {
+  // undefined = asking, string = the account to name, null = peek failed (see peekErr).
   const [email, setEmail] = useState<string | null | undefined>(undefined);
+  const [peekErr, setPeekErr] = useState("");
+  const [peekTry, setPeekTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
     const ctl = new AbortController();
     peekDriveConnect(pending, ctl.signal).then(
-      (e) => setEmail(e),
+      (e) => {
+        if (ctl.signal.aborted) return;
+        if (e) setEmail(e);
+        else {
+          setEmail(null);
+          setPeekErr("We couldn’t check which Google account this is.");
+        }
+      },
       (e: unknown) => {
         if (ctl.signal.aborted) return;
-        const code = errorCode(e);
-        if (code === "not_your_pending" || (e as { status?: number }).status === 404) onError("not_your_pending");
-        else if (ENDING.has(code)) onError(code);
-        else setEmail(null); // peek is only a courtesy: Connect still works, the card just can't name the account
+        const what = peekFailure(e);
+        if ("end" in what) {
+          clearPending(session());
+          onError(what.end);
+        } else {
+          setEmail(null);
+          setPeekErr(`We couldn’t check which Google account this is. ${errorMessage(e)}`);
+        }
       },
     );
     return () => ctl.abort();
-  }, [pending, onError]);
+  }, [pending, onError, peekTry]);
+
+  const retryPeek = () => {
+    setEmail(undefined);
+    setPeekErr("");
+    setPeekTry((n) => n + 1);
+  };
 
   const connect = async () => {
     setBusy(true);
@@ -99,8 +121,10 @@ export function FinishCard({
           <span className="st-sr">Checking the Google account…</span>
           <span className="dc-sk" aria-hidden="true" />
         </h2>
+      ) : email ? (
+        <h2 id="dc-h">{`Connect ${email} to ${companyName}?`}</h2>
       ) : (
-        <h2 id="dc-h">{email ? `Connect ${email} to ${companyName}?` : `Connect this Google account to ${companyName}?`}</h2>
+        <h2 id="dc-h">{`Connect a Google account to ${companyName}`}</h2>
       )}
       <p className="dc-p">Check that this is the right Google account. Your team’s shared files will be saved in its Drive.</p>
       <ul className="dc-list">
@@ -121,6 +145,14 @@ export function FinishCard({
           <span>You can disconnect any time. Files already in Drive stay yours.</span>
         </li>
       </ul>
+      {peekErr ? (
+        <div className="dc-peek" role="alert">
+          <p className="dc-err">{peekErr} Nothing is connected until it can be checked.</p>
+          <button type="button" className="z-btn sm" onClick={retryPeek}>
+            Try again
+          </button>
+        </div>
+      ) : null}
       {err ? (
         <p className="dc-err" role="alert">
           {err}
@@ -130,7 +162,7 @@ export function FinishCard({
         <Link className="z-btn" to="/app/storage" replace onClick={cancel}>
           Cancel
         </Link>
-        <button type="button" className={`z-btn pri${busy ? " is-busy" : ""}`} onClick={() => void connect()} disabled={busy || email === undefined}>
+        <button type="button" className={`z-btn pri${busy ? " is-busy" : ""}`} onClick={() => void connect()} disabled={busy || !email}>
           {busy ? <Spinner size={16} tone="on-orange" /> : null}
           {busy ? "Connecting…" : "Connect"}
         </button>
